@@ -1,0 +1,215 @@
+{
+  "experiment": "q001-v1",
+  "primary": {
+    "n": 4,
+    "total": 16,
+    "mixed": 14,
+    "last_two_correct": 10,
+    "last_two_missed": 6,
+    "presence_correct": 16
+  },
+  "cases": [
+    {
+      "history": "++++",
+      "reference": "support_only",
+      "last_two": "support_only",
+      "presence_bits": "01",
+      "decoded": "support_only"
+    },
+    {
+      "history": "+++-",
+      "reference": "mixed",
+      "last_two": "mixed",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "++-+",
+      "reference": "mixed",
+      "last_two": "mixed",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "++--",
+      "reference": "mixed",
+      "last_two": "oppose_only",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "+-++",
+      "reference": "mixed",
+      "last_two": "support_only",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "+-+-",
+      "reference": "mixed",
+      "last_two": "mixed",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "+--+",
+      "reference": "mixed",
+      "last_two": "mixed",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "+---",
+      "reference": "mixed",
+      "last_two": "oppose_only",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "-+++",
+      "reference": "mixed",
+      "last_two": "support_only",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "-++-",
+      "reference": "mixed",
+      "last_two": "mixed",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "-+-+",
+      "reference": "mixed",
+      "last_two": "mixed",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "-+--",
+      "reference": "mixed",
+      "last_two": "oppose_only",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "--++",
+      "reference": "mixed",
+      "last_two": "support_only",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "--+-",
+      "reference": "mixed",
+      "last_two": "mixed",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "---+",
+      "reference": "mixed",
+      "last_two": "mixed",
+      "presence_bits": "11",
+      "decoded": "mixed"
+    },
+    {
+      "history": "----",
+      "reference": "oppose_only",
+      "last_two": "oppose_only",
+      "presence_bits": "10",
+      "decoded": "oppose_only"
+    }
+  ],
+  "sensitivity": [
+    {
+      "n": 2,
+      "total": 4,
+      "mixed": 2,
+      "last_two_correct": 4,
+      "last_two_missed": 0,
+      "presence_correct": 4
+    },
+    {
+      "n": 3,
+      "total": 8,
+      "mixed": 6,
+      "last_two_correct": 6,
+      "last_two_missed": 2,
+      "presence_correct": 8
+    },
+    {
+      "n": 4,
+      "total": 16,
+      "mixed": 14,
+      "last_two_correct": 10,
+      "last_two_missed": 6,
+      "presence_correct": 16
+    },
+    {
+      "n": 5,
+      "total": 32,
+      "mixed": 30,
+      "last_two_correct": 18,
+      "last_two_missed": 14,
+      "presence_correct": 32
+    },
+    {
+      "n": 6,
+      "total": 64,
+      "mixed": 62,
+      "last_two_correct": 34,
+      "last_two_missed": 30,
+      "presence_correct": 64
+    },
+    {
+      "n": 7,
+      "total": 128,
+      "mixed": 126,
+      "last_two_correct": 66,
+      "last_two_missed": 62,
+      "presence_correct": 128
+    },
+    {
+      "n": 8,
+      "total": 256,
+      "mixed": 254,
+      "last_two_correct": 130,
+      "last_two_missed": 126,
+      "presence_correct": 256
+    },
+    {
+      "n": 9,
+      "total": 512,
+      "mixed": 510,
+      "last_two_correct": 258,
+      "last_two_missed": 254,
+      "presence_correct": 512
+    },
+    {
+      "n": 10,
+      "total": 1024,
+      "mixed": 1022,
+      "last_two_correct": 514,
+      "last_two_missed": 510,
+      "presence_correct": 1024
+    }
+  ],
+  "withdrawal_example": {
+    "before": [
+      "-+++",
+      "--++"
+    ],
+    "flags": [
+      "11",
+      "11"
+    ],
+    "remove_position": 1,
+    "removed_polarity": "-",
+    "expected_after": [
+      "support_only",
+      "mixed"
+    ]
+  }
+}

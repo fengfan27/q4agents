@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+.env.*
+!.env.example
+admin-key.txt
+*.pem
+*.key
+.data/
+.playwright-cli/
+output/playwright/
+.DS_Store
+*.sqlite*

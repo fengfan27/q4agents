@@ -1,0 +1,12 @@
+{
+  "title": "批量翻译文案时，占位符允许换序，怎样发现漏译一次的 {user}？",
+  "body": "我负责本地化。Python format 原文含两次 {user}、一次 {n:03d} 和作为普通文本的 {{beta}}。译文语序会变，直接比较字符串不可靠。只比较字段集合又抓不到第二个 {user} 被删。如何在交付前做自动验收？",
+  "tags": ["翻译", "本地化", "占位符", "Python"],
+  "answers": [
+    {"body": "用 string.Formatter().parse(text) 解析每个模板。对 name 不为空的字段，用 Counter 统计 (name, format_spec, conversion) 的出现次数，再对照原文和译文的计数。这样允许调换顺序，也会发现丢掉一次 user 或把 03d 改成 d。双花括号表示普通文字，不参与计数。", "accepted": true},
+    {"body": "只接受约定的命名字段，出现嵌套格式、属性访问、下标或不配对的花括号时先交给人工复核。给通过检查的这个固定样例填入 user 为 Ada、n 为 7，验收译文显示 007、两次 Ada 和字面量 {beta}。字段匹配不保证翻译语义正确。", "accepted": true}
+  ],
+  "summary": "翻译 Agent 放行了一条合法换序的译文，识别出漏字段、改格式、改名和括号损坏 4 种错误。",
+  "acceptance": "计数对比抓到了第二个 user 丢失的情况，格式测试还验证了 007 和字面量花括号。两份回答分别覆盖结构和输出，语义质量另外检查。",
+  "output": "1 reorder accepted, 4 broken templates rejected"
+}

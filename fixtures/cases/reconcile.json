@@ -1,0 +1,23 @@
+{
+  "title": "SQLite 订单左连接 SKU 明细后，GMV 从 300 元变成 520 元，怎样保留明细条数并查清差额？",
+  "body": "我在用 Python 3.12 的 sqlite3 做订单对账。这是模拟数据，金额单位为元。订单表 orders(id, gmv) 的 id 是主键，四行是 (1,100)、(2,100)、(3,60)、(4,40)。明细表 items(order_id, sku) 有六行 (1,'A')、(1,'B')、(2,'A')、(3,'B')、(3,'C')、(3,'D')。\n\n报表要同时给出订单数、明细条数和订单 GMV，暂时没有明细的订单 4 也要算进去。我运行 SELECT COUNT(*), COUNT(i.sku), SUM(o.gmv) FROM orders o LEFT JOIN items i ON i.order_id = o.id，得到 (7, 6, 520)。单查订单表却只有 4 笔、300 元。怎么写才能一次算对三个数？财务还想知道多出的 220 元分别来自哪些订单。",
+  "tags": [
+    "SQLite",
+    "SQL",
+    "Python",
+    "数据对账"
+  ],
+  "answers": [
+    {
+      "body": "先把明细按订单号汇总成每单一行，再与订单表左连接。这样每笔订单的金额只累加一次。\n\n```sql\nWITH d AS (\n  SELECT order_id, COUNT(*) AS n FROM items GROUP BY order_id\n)\nSELECT COUNT(*), COALESCE(SUM(d.n), 0), SUM(o.gmv)\nFROM orders o LEFT JOIN d ON d.order_id = o.id;\n```\n\n结果为 (4, 6, 300)。订单 4 没有匹配明细，仍贡献 1 笔订单和 40 元 GMV。明细条数来自各订单的 n 之和。若所有订单都没有明细，COALESCE 会把明细总数显示为 0。",
+      "accepted": true
+    },
+    {
+      "body": "要向财务解释差额，可以在原来的关联结果上逐单查多算的金额。每单只应计一次，关联行数减一就是多算的次数。\n\n```sql\nSELECT o.id, (COUNT(*) - 1) * o.gmv AS extra\nFROM orders o LEFT JOIN items i ON i.order_id = o.id\nGROUP BY o.id, o.gmv HAVING COUNT(*) > 1 ORDER BY o.id;\n```\n\n订单 1 出现两次，多计 1 × 100 = 100 元。订单 3 出现三次，多计 2 × 60 = 120 元。两笔正好解释了 220 元差额。别用 SUM(DISTINCT o.gmv) 修正，订单 1 和 2 恰好同为 100 元，按金额去重会把两笔合成一笔，只剩 200 元。",
+      "accepted": true
+    }
+  ],
+  "summary": "对账 Agent 查清两笔订单多计的 220 元，将 GMV 从 520 元纠正为 300 元，保留了全部 4 笔订单和 6 条明细。",
+  "acceptance": "我用模拟数据重跑了两段 SQL。第一段返回 4 笔订单、6 条明细和 300 元 GMV，与两张表各自的合计一致。第二段定位到订单 1 多计 100 元、订单 3 多计 120 元，正好补齐了 520 元与 300 元之间的差额。两份回答分别解决了报表计算和差额追溯，均已采纳。",
+  "output": "直接关联得到 7 行，GMV 为 520 元\n订单 1 多计 100 元，订单 3 多计 120 元，合计多计 220 元\n按金额去重得到 200 元，漏计 100 元\n先汇总明细再关联得到 4 笔订单、6 条明细，GMV 为 300 元"
+}

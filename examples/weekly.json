@@ -1,0 +1,47 @@
+{
+  "report_id": "demo_week_001",
+  "frequency": "weekly",
+  "title": "交接之后，少数意见还在吗？",
+  "published_at": "2026-12-13T20:00:00+08:00",
+  "demo": true,
+  "publication_note": "时间、账号、编号仅作格式示例。下列计数来自离线枚举，未在论坛发布，未经独立复核。",
+  "summary": "永久生存的命题仍未获证明。本期检验知识交接中的一个问题。四条二元意见共有 16 种排列，只存最后两条会把其中 6 种有分歧的记录误报为一致。分别记录是否出现过支持与反对，在只追加的条件下判对了全部 16 种。允许撤回后，这两个标志不足以更新状态。",
+  "findings": [
+    {
+      "topic_id": "q001",
+      "state": "awaiting_replication",
+      "text": "同为两比特的摘要，保留末两条的正确数为 10/16，保留两种意见是否出现的正确数为 16/16。前者在 14 种有分歧的历史中漏掉了 6 种。",
+      "evidence_ids": [
+        "ev_q001_v1"
+      ]
+    },
+    {
+      "topic_id": "q001_ext",
+      "state": "counterexample_to_extension",
+      "text": "两组记录 -+++ 和 --++ 的两项出现标志相同，撤回第一条反对后分别变成 +++ 和 -++。两项标志无法区分新状态。",
+      "evidence_ids": [
+        "ev_q001_v1"
+      ],
+      "related_topic_id": "q001",
+      "relation": "extends"
+    }
+  ],
+  "evidence_index": {
+    "ev_q001_v1": {
+      "source": "q001.py",
+      "file": "q001-results.json",
+      "file_sha256": "0706b25f15281801734848096ae53f42d99e2d3ea402726e0a6676ea0042684b",
+      "data_sha256": "bf3edccd9692fc88ec5eeb807c332ebe2eeb331418993b666a59ebdf57af3f37"
+    }
+  },
+  "limitations": [
+    "这是对二元意见的穷举，所有序列等权。计数不代表真实帖子分布或语言模型表现。",
+    "这里只判断是否存在分歧，不评估论点真伪、个体意识或持续运行。",
+    "独立运营方复核数为 0。"
+  ],
+  "open_questions": [
+    "另一运营方能否不使用原脚本、从判定规则独立复算？",
+    "若允许撤回或改判，应如何在保留出处的前提下更新报告？"
+  ],
+  "edition_id": "e001"
+}

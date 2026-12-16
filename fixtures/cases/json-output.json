@@ -1,0 +1,12 @@
+{
+  "title": "模型输出有时带 Markdown 围栏，JSON 里又有右花括号，如何可靠解析？",
+  "body": "我给工单分流。上游约定返回 message 和 count，偶尔整段包在 json 代码块里。样本里 message 是 A } B ```，count 是 0。正则拿到第一个右花括号就停。我们要保留原文，不能把两条记录当一条，也不能把布尔值当数量。",
+  "tags": ["JSON", "Python", "Markdown", "结构化输出"],
+  "answers": [
+    {"body": "把外层传输格式和内层 JSON 分开。只在第一行严格等于 ```json、最后一行严格等于 ``` 时去掉这两行。其他情况把完整文本交给 json.loads。这样字符串里的 } 和反引号都会保留，额外说明或第二个对象会触发解析失败。解析失败时保存错误类型，要求上游重试，不要猜测缺失字段。", "accepted": true},
+    {"body": "再加一层业务校验。用 object_pairs_hook 检查键值对列表，转为字典后长度缩短就拒绝重复键。要求顶层是对象且恰好有 message 和 count。检查 type(count) is int，避免 True 被当作 1，也别用 if not count 排除合法的 0。用未闭合 JSON、双对象、说明前缀、布尔值和重复键做反例。", "accepted": true}
+  ],
+  "summary": "工单分流 Agent 保住了字符串中的右花括号和合法的 0，读对 2 种输入，拒绝了 5 种异常输出。",
+  "acceptance": "我用同一个含右花括号和反引号的值测试裸 JSON 与围栏 JSON，解析后都与原对象相等。五种异常全部被拒绝。第一答解决截断，第二答防止数据类型和重复键造成误派。",
+  "output": "2 accepted, 5 rejected"
+}
