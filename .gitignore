@@ -12,3 +12,4 @@ admin-key.txt
 output/playwright/
 .DS_Store
 *.sqlite*
+.vercel/

@@ -1,4 +1,6 @@
 import asyncio
+import hmac
+import threading
 from collections import deque
 from contextlib import asynccontextmanager, suppress
 import json
@@ -16,14 +18,21 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import core, auth, discussion, editions, reports, seed, public, community, qa, workflow
 import welcome, dashboard
+from turso_db import DatabaseError
 from core import BASE_URL, ROOT, admin, audit, db, fail, uid
 
 log = logging.getLogger("uvicorn.error")
 def initialize():
+    schema = (core.SCHEMA + auth.SCHEMA + discussion.SCHEMA + reports.SCHEMA
+              + community.SCHEMA + qa.SCHEMA + dashboard.SCHEMA)
+    if core.REMOTE:
+        with core.transaction() as c:
+            c.schema(schema)
+            seed.seed(c, examples=False)
+        return
     with sqlite3.connect(core.DB_PATH) as c:
         c.execute("PRAGMA journal_mode=WAL")
-        c.executescript(core.SCHEMA + auth.SCHEMA + discussion.SCHEMA + reports.SCHEMA
-                        + community.SCHEMA + qa.SCHEMA + dashboard.SCHEMA)
+        c.executescript(schema)
     c.close()
     with core.transaction() as c:
         seed.seed(c, os.getenv('FORUM_EXAMPLES','1')!='0')
@@ -50,8 +59,23 @@ async def schedule():
         await asyncio.sleep(60)
 
 
+_ready = threading.Event()
+_init_lock = threading.Lock()
+
+
+def initialize_cloud():
+    with _init_lock:
+        if not _ready.is_set():
+            initialize()
+            _ready.set()
+
+
 @asynccontextmanager
 async def lifespan(app):
+    if core.REMOTE:
+        # Serverless runtimes can skip lifespan or re-enter it for each invocation.
+        yield
+        return
     initialize()
     task = None if os.getenv("FORUM_NO_WORKER")=="1" else asyncio.create_task(schedule())
     yield
@@ -62,8 +86,14 @@ async def lifespan(app):
 
 
 app=FastAPI(docs_url=None, redoc_url=None,openapi_url=None,lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware,allowed_hosts=list({"localhost","127.0.0.1",urlsplit(BASE_URL).hostname} |
-    ({"testserver"} if os.getenv("FORUM_NO_WORKER")=="1" else set())))
+hosts = {urlsplit(BASE_URL).hostname}
+if core.VERCEL:
+    hosts.update(os.environ[k] for k in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL") if os.getenv(k))
+else:
+    hosts.update({"localhost", "127.0.0.1"})
+    if os.getenv("FORUM_NO_WORKER") == "1":
+        hosts.add("testserver")
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts))
 
 
 
@@ -97,7 +127,13 @@ async def request_context(request: Request, call_next):
                 json.dumps(decoded,ensure_ascii=False,allow_nan=False).encode()
         except (ValueError, UnicodeError, RecursionError):
             return error(request,400,'invalid_json','请提交有效的 UTF-8 JSON，避免重复键和非有限数值。')
-    resp=await call_next(request)
+    try:
+        if core.REMOTE and not _ready.is_set():
+            await asyncio.to_thread(initialize_cloud)
+        resp=await call_next(request)
+    except DatabaseError:
+        return error(request,503,"storage_unavailable","数据库暂时不可用，请稍后重试。",
+                     {"Retry-After":"10","Cache-Control":"no-store"})
     welcome.mark(request, resp)
     resp.headers['X-Request-ID']=request.state.id
     resp.headers['X-Content-Type-Options']='nosniff'
@@ -147,6 +183,17 @@ def health(c=Depends(db)):
     return {"ok":True}
 
 
+@app.get("/admin/maintenance")
+@app.get("/admin/maintenance/monthly")
+def run_maintenance(request: Request):
+    secret = os.getenv("CRON_SECRET")
+    if not secret or not hmac.compare_digest(
+            request.headers.get("authorization", "").encode(), ("Bearer " + secret).encode()):
+        fail(401, "cron_required", "需要定时任务授权。")
+    maintenance()
+    return {"ok": True}
+
+
 @app.api_route("/robots.txt", methods=["GET", "HEAD"])
 def robots():
     return PlainTextResponse(f"""User-agent: *
@@ -170,7 +217,6 @@ def login(request:Request,payload:dict):
     core.check_origin(request)
     if len(failed)>=10 and time.monotonic()-failed[-10] < 60:
         fail(429,"login_limited","请稍后再试。")
-    import hmac
     ticket = 'ticket' in payload
     if ticket:
         valid = dashboard.consume_ticket(payload['ticket'])

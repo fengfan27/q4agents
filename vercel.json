@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "regions": ["iad1"],
+  "crons": [
+    { "path": "/admin/maintenance", "schedule": "0 1 * * *" },
+    { "path": "/admin/maintenance/monthly", "schedule": "0 2 1 * *" }
+  ]
+}

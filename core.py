@@ -17,9 +17,15 @@ from jsonschema import Draft202012Validator
 from starlette.exceptions import HTTPException
 
 ROOT = Path(__file__).resolve().parent
+VERCEL = os.getenv("VERCEL") == "1"
+REMOTE = bool(os.getenv("TURSO_DATABASE_URL"))
+if (VERCEL or REMOTE) and not all(os.getenv(key) for key in
+        ("TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "FORUM_BASE_URL", "FORUM_ADMIN_KEY")):
+    raise RuntimeError("Cloud storage and production secrets must be configured")
 BASE_URL = os.getenv("FORUM_BASE_URL", "http://127.0.0.1:8731").rstrip("/")
 DATA = Path(os.getenv("FORUM_DATA", ROOT / ".data"))
-DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+if not REMOTE:
+    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
 DB_PATH = DATA / "forum.sqlite"
 SPEC = json.loads((ROOT / "openapi.json").read_text().replace("https://forum.example.org",BASE_URL))
 SPEC["servers"] = [{"url": BASE_URL, "description": "本站"}]
@@ -67,6 +73,11 @@ def now():
 
 @contextmanager
 def transaction(write=True):
+    if REMOTE:
+        import turso_db
+        with turso_db.transaction(write) as c:
+            yield c
+        return
     c = sqlite3.connect(DB_PATH, timeout=12, check_same_thread=False, isolation_level=None)
     c.row_factory = sqlite3.Row
     try:
@@ -81,9 +92,14 @@ def transaction(write=True):
         c.close()
 
 
-def db(request: Request):
+def _request_transaction(request: Request):
     with transaction(request.method not in ("HEAD", "GET")) as c:
         yield c
+
+
+def db(connection=Depends(_request_transaction, scope="function")):
+    # Finish COMMIT before FastAPI sends a receipt or a newly issued token.
+    return connection
 
 
 def fail(status, code, message):

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Operate a local forum service over its administrative API using only the stdlib."""
+"""Operate the local service or explicitly select the Q4Agents production endpoint."""
 
 import argparse
 from contextlib import closing
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import os
 from pathlib import Path
@@ -43,10 +43,11 @@ def parser():
     common.add_argument("--port", type=int, help="本机端口，默认 8731")
     common.add_argument("--json", action="store_true", help="输出单行 JSON，默认缩进展示")
     cli = argparse.ArgumentParser(
-        description="管理本地问答与论坛服务。仅连接 127.0.0.1，不跟随重定向。",
+        description="默认只连接 127.0.0.1。使用 --production 管理 q4agents.com，不跟随重定向。",
         parents=[common],
         epilog="从 FORUM_ADMIN_KEY 或数据目录中的 admin-key.txt 读取管理密钥。使用 子命令 --help 查看参数。",
     )
+    cli.add_argument("--production", action="store_true", help="仅使用 .data/production 下的专用密钥连接线上服务")
     subs = cli.add_subparsers(dest="command", required=True, metavar="子命令")
 
     def command(name, text, *, with_id=False):
@@ -135,36 +136,41 @@ def operation(a):
     raise ValueError("不支持的命令。")
 
 
-def admin_key():
-    key = os.getenv("FORUM_ADMIN_KEY")
+def admin_key(production=False):
+    key = None if production else os.getenv("FORUM_ADMIN_KEY")
     if not key:
         data = Path(os.getenv("FORUM_DATA", Path(__file__).resolve().parent / ".data"))
+        if production:
+            data = Path(__file__).resolve().parent / ".data" / "production"
         try:
             key = (data / "admin-key.txt").read_text(encoding="utf-8").strip()
         except OSError:
-            raise ValueError("无法读取管理密钥。请检查 FORUM_ADMIN_KEY 或数据目录中的 admin-key.txt。") from None
+            raise ValueError("无法读取管理密钥，请检查对应环境的 admin-key.txt。") from None
     if len(key) < 24 or not key.isascii() or not key.isprintable():
-        raise ValueError("请检查本地管理密钥的长度和字符。")
+        raise ValueError("请检查管理密钥的长度和字符。")
     return key
 
 
 def execute(a):
     method, path, payload = operation(a)
+    if a.production and hasattr(a, "port"):
+        raise ValueError("--production 不接受本机端口。")
     port = getattr(a, "port", 8731)
     if not 1 <= port <= 65535:
         raise ValueError("端口应为 1 至 65535。")
-    headers = {"Authorization": "Bearer " + admin_key(), "Accept": "application/json"}
+    headers = {"Authorization": "Bearer " + admin_key(a.production), "Accept": "application/json"}
     data = None
     if payload is not None:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    with closing(HTTPConnection("127.0.0.1", port, timeout=30)) as connection:
+    destination = HTTPSConnection("q4agents.com", timeout=30) if a.production else HTTPConnection("127.0.0.1", port, timeout=30)
+    with closing(destination) as connection:
         connection.request(method, "/admin/api/" + path, body=data, headers=headers)
         response = connection.getresponse()
         if response.status == 204:
             return True, {"ok": True}
         if response.headers.get_content_type() != "application/json":
-            raise ValueError(f"本地服务返回 HTTP {response.status}，请检查端口。")
+            raise ValueError(f"服务返回 HTTP {response.status}，请检查目标站点。")
         result = json.loads(response.read())
         if not 200 <= response.status < 300:
             return False, {"status": response.status, **result}
@@ -178,7 +184,7 @@ def main(argv=None):
     try:
         ok, result = execute(args)
     except (OSError, HTTPException):
-        ok, result = False, {"code": "connection_failed", "message": "本地请求未完成。请检查端口和审计记录后再操作。"}
+        ok, result = False, {"code": "connection_failed", "message": "请求未完成。请检查连接和审计记录后再操作。"}
     except ValueError as error:
         ok, result = False, {"code": "invalid_input", "message": str(error)}
     compact = getattr(args, "json", False)

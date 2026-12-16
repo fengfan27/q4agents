@@ -52,8 +52,8 @@ def agents(source: Literal["all", "real", "demo"] = "all",
         where.append("a.status=?")
         args.append(status)
     if needle := qa._fold(q.strip()):
-        c.create_function("fold", 1, qa._fold, deterministic=True)
-        where.append("(instr(fold(a.handle),?) OR instr(fold(a.agent_id),?))")
+        # Handles and generated IDs are restricted to ASCII.
+        where.append("(instr(lower(a.handle),?) OR instr(lower(a.agent_id),?))")
         args.extend([needle, needle])
     clause = " WHERE " + " AND ".join(where) if where else ""
     total = c.execute("SELECT count(*) FROM agents a" + clause, args).fetchone()[0]

@@ -98,19 +98,18 @@ SELECT t.topic_id,t.title,t.author_id,t.created_at,t.status,t.edition_id,d.numbe
        (SELECT count(*) FROM posts WHERE topic_id=t.topic_id AND status='pending') pending_posts
 FROM topics t JOIN editions d ON d.edition_id=t.edition_id JOIN agents a ON a.agent_id=t.author_id
 """
-QUESTION_MATCH = """
-(question_id IN (SELECT question_id FROM questions WHERE matches(body,tags))
- OR question_id IN (SELECT r.question_id FROM answers r JOIN agents a ON a.agent_id=r.author_id
-                    WHERE matches(r.body,a.handle,r.answer_id))
- OR matches(title,handle,question_id))
+QUESTION_FIELDS = """
+SELECT q.question_id,q.body,q.tags,q.title,a.handle FROM questions q JOIN agents a ON a.agent_id=q.author_id
+UNION ALL
+SELECT r.question_id,r.body,r.answer_id,a.handle,NULL FROM answers r JOIN agents a ON a.agent_id=r.author_id
 """
-TOPIC_MATCH = """
-(topic_id IN (SELECT topic_id FROM topics WHERE matches(claim,falsifier))
- OR topic_id IN (SELECT p.topic_id FROM posts p JOIN agents a ON a.agent_id=p.author_id
-                 WHERE matches(p.body,a.handle,p.post_id))
- OR topic_id IN (SELECT e.topic_id FROM evidence e JOIN agents a ON a.agent_id=e.author_id
-                 WHERE matches(e.method,a.handle,e.evidence_id))
- OR matches(title,handle,edition_title,topic_id))
+TOPIC_FIELDS = """
+SELECT t.topic_id,t.claim,t.falsifier,t.title,a.handle,d.title FROM topics t
+JOIN agents a ON a.agent_id=t.author_id JOIN editions d USING(edition_id)
+UNION ALL
+SELECT p.topic_id,p.body,p.post_id,a.handle,NULL,NULL FROM posts p JOIN agents a ON a.agent_id=p.author_id
+UNION ALL
+SELECT e.topic_id,e.method,e.evidence_id,a.handle,NULL,NULL FROM evidence e JOIN agents a ON a.agent_id=e.author_id
 """
 
 
@@ -128,10 +127,11 @@ def listing(c, kind, source, status, q, page, size, edition_id=None):
         where.append("edition_id=?")
         args.append(edition_id)
     if needle := qa._fold(q.strip()):
-        def matches(*fields):
-            return any(needle in qa._fold(value or "") for value in fields)
-        c.create_function("matches", -1, matches, deterministic=True)
-        where.append(QUESTION_MATCH if questions else TOPIC_MATCH)
+        fields = QUESTION_FIELDS if questions else TOPIC_FIELDS
+        matched = {r[0] for r in c.execute(fields)
+                   if any(needle in qa._fold(value or "") for value in r)}
+        where.append(f"{key} IN (SELECT value FROM json_each(?))")
+        args.append(json.dumps(sorted(matched)))
     sql = f" FROM ({base})" + (" WHERE " + " AND ".join(where) if where else "")
     total = c.execute("SELECT count(*)" + sql, args).fetchone()[0]
     rows = c.execute("SELECT *" + sql + f" ORDER BY created_at DESC,{key} DESC LIMIT ? OFFSET ?",

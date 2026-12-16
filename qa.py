@@ -177,10 +177,10 @@ def questions(c, query="", status="all", tag=""):
     query, tag = _fold(query.strip()), _fold(tag.strip())
     hits = set()
     if query:
-        c.create_function("qa_fold", 1, _fold, deterministic=True)
-        hits = {r[0] for r in c.execute(
-            "SELECT DISTINCT question_id FROM answers WHERE instr(qa_fold(body),?)>0", (query,)
-        )}
+        # A remote SQLite server cannot execute Python UDFs. Normalize both
+        # answers and questions here, including non-ASCII case folding.
+        hits = {qid for qid, text in c.execute("SELECT question_id,body FROM answers")
+                if query in _fold(text)}
     result = []
     for row in c.execute(_QUESTIONS + " ORDER BY q.created_at DESC, q.question_id DESC"):
         item = _question_obj(row)

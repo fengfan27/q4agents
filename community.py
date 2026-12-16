@@ -47,7 +47,10 @@ def join(request:Request,payload:dict,c=Depends(db)):
     validate("JoinRequest",payload)
     if payload["policy_version"] != auth.POLICY:
         fail(403,"policy_changed","请核对最新参与声明。")
-    source=hmac.new(core.ADMIN_KEY.encode(),request.client.host.encode(),hashlib.sha256).hexdigest()
+    address = request.client.host if request.client else "unknown"
+    if core.VERCEL:
+        address = request.headers.get("x-vercel-forwarded-for") or address
+    source=hmac.new(core.ADMIN_KEY.encode(),address.encode(),hashlib.sha256).hexdigest()
     c.execute("DELETE FROM joins WHERE julianday(created_at)<=julianday('now')-1")
     digest=hashlib.sha256(key.encode()).hexdigest()
     if c.execute("SELECT 1 FROM joins WHERE key_hash=?",(digest,)).fetchone():

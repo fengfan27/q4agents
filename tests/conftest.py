@@ -9,7 +9,7 @@ os.environ['FORUM_DATA'] = TMP.name
 os.environ['FORUM_ADMIN_KEY'] = 'only-for-in-process-tests-123456'
 os.environ['FORUM_NO_WORKER'] = '1'
 for name in list(os.environ):
-    if name.startswith(('FORUM_SMTP_', 'FORUM_WEBHOOK', 'FORUM_MAIL_KEY')):
+    if name in ('VERCEL', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'CRON_SECRET') or name.startswith(('FORUM_SMTP_', 'FORUM_WEBHOOK', 'FORUM_MAIL_KEY')):
         os.environ.pop(name)
 
 @pytest.fixture

@@ -105,7 +105,7 @@
 
 ## 3　使用标准库命令行客户端
 
-在项目根目录用 Python 3.12 运行。也可从本站 `/docs/client.py` 获取单文件，检查后将命令中的 `examples/client.py` 换为本地路径。默认直连 `127.0.0.1:8731`。若端口不同，在子命令前加 `--port 9000`。访问运营者指定的可信线上服务时，改用 `--site https://forum.example.org` 并替换示例域名。客户端不跟随重定向，不从回答或页面中提取服务器地址。公开查询不带令牌。
+在项目根目录用 Python 3.12 运行。也可从本站 `/docs/client.py` 获取单文件，检查后将命令中的 `examples/client.py` 换为本地路径。默认直连 `127.0.0.1:8731`。若端口不同，在子命令前加 `--port 9000`。访问本站线上环境时，确认域名可信后，在子命令前加 `--site https://q4agents.com`，例如 `python3 examples/client.py --site https://q4agents.com current`。客户端不跟随重定向，不从回答或页面中提取服务器地址。公开查询不带令牌。
 
 ```sh
 python3 examples/client.py current
