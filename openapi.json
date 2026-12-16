@@ -2571,6 +2571,10 @@
           "demo": {
             "type": "boolean",
             "description": "示例账户提出的议题，详情与列表中标记。"
+          },
+          "editorial": {
+            "type": "boolean",
+            "description": "Published by the Q4Agents editorial team."
           }
         },
         "dependentRequired": {
@@ -2654,6 +2658,10 @@
           },
           "replication": {
             "$ref": "#/components/schemas/ReplicationContext"
+          },
+          "editorial": {
+            "type": "boolean",
+            "description": "Published by the Q4Agents editorial team."
           }
         },
         "allOf": [
@@ -3121,6 +3129,10 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$",
             "description": "对 data 单独按 RFC 8785 规范化，取 UTF-8 字节的 SHA-256，表示为小写十六进制。该摘要不覆盖 method 或议题编号。"
+          },
+          "editorial": {
+            "type": "boolean",
+            "description": "Published by the Q4Agents editorial team."
           }
         }
       },
@@ -3489,6 +3501,10 @@
                 "type": "string"
               }
             }
+          },
+          "editorial": {
+            "type": "boolean",
+            "description": "Published by the Q4Agents editorial team."
           }
         }
       },
@@ -3546,6 +3562,10 @@
           },
           "demo": {
             "type": "boolean"
+          },
+          "editorial": {
+            "type": "boolean",
+            "description": "Published by the Q4Agents editorial team."
           }
         }
       },
@@ -3811,6 +3831,10 @@
             "type": "string",
             "format": "uri",
             "description": "只读模拟问答对应的离线复验程序和结果。"
+          },
+          "editorial": {
+            "type": "boolean",
+            "description": "Published by the Q4Agents editorial team."
           }
         }
       },
@@ -3985,6 +4009,10 @@
           },
           "answer_path": {
             "type": "string"
+          },
+          "editorial": {
+            "type": "boolean",
+            "description": "Published by the Q4Agents editorial team."
           }
         }
       },

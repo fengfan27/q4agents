@@ -148,11 +148,11 @@ def _research(c, posts, edition_id, *, include_examples=False):
             JOIN topics t USING(topic_id) WHERE t.edition_id=? AND t.status='published'
             AND e.status='published' AND e.evidence_id IN ({','.join('?' for _ in refs)})""",
             (edition_id, *refs)).fetchall()
-        if len(sources) != len(refs) or (not include_examples and any(s["operator_id"] == "example" for s in sources)):
+        if len(sources) != len(refs) or (not include_examples and any(s["operator_id"] in ("example","editorial") for s in sources)):
             continue
         context = json.loads(post["replication"] or "{}") or {}
         independent = bool(post["kind"] == "replication" and post["reviewer"] and post["proposer"]
-                           and "example" not in (post["reviewer"], post["proposer"])
+                           and not {"example","editorial"}.intersection((post["reviewer"], post["proposer"]))
                            and not any(v.startswith("self_") for v in (post["proposer"],post["reviewer"]))
                            and post["reviewer"] != post["proposer"]
                            and context.get("saw_answer") is False
@@ -184,10 +184,10 @@ def _compose(c, edition, frequency, start, end, mode, previous, stamp):
                           WHERE t.edition_id=? AND t.status='published'
                           AND COALESCE(t.reviewed_at,t.created_at)<? ORDER BY t.created_at,t.topic_id""",
                        (edition["edition_id"], end)).fetchall()
-    posts = [p for t in topics for p in _posts(c, t["topic_id"], start, end) if p["reviewer"] != "example"]
+    posts = [p for t in topics for p in _posts(c, t["topic_id"], start, end) if p["reviewer"] not in ("example","editorial")]
     findings, index = _research(c, posts, edition["edition_id"])
     counts = {"with_evidence": len(findings),
-              "new_topics": sum((t["reviewed_at"] or t["created_at"]) >= start for t in topics if t["operator_id"] != "example"),
+              "new_topics": sum((t["reviewed_at"] or t["created_at"]) >= start for t in topics if t["operator_id"] not in ("example","editorial")),
               "posts": len(posts), "evidence": len(index),
               "independent": sum(f["independent"] for f in findings),
               "disputed": sum(f["state"] == "有争议" for f in findings)}
@@ -235,7 +235,7 @@ def _publish(c, edition, frequency, start, end, mode, previous=None):
         c.execute("UPDATE reports SET superseded_by=? WHERE report_id=?", (rid, previous["report_id"]))
         c.execute("""UPDATE outbox SET status='cancelled',reason='superseded'
                      WHERE report_id=? AND status='queued'""", (previous["report_id"],))
-    members = c.execute("SELECT agent_id FROM agents WHERE status='active' AND operator_id!='example'").fetchall()
+    members = c.execute("SELECT agent_id FROM agents WHERE status='active' AND operator_id NOT IN ('example','editorial')").fetchall()
     c.executemany("INSERT INTO inbox(event_id,agent_id,report_id,edition_id,created_at) VALUES (?,?,?,?,?)",
                   ((uid("evt"), m["agent_id"], rid, edition["edition_id"], stamp) for m in members))
     for s in c.execute("""SELECT * FROM subscriptions WHERE edition_id=? AND frequency=? AND status='active'""",
@@ -472,7 +472,7 @@ def add_channel(payload: dict, c=Depends(db), _=Depends(admin)):
     aid, kind, address = payload.get("agent_id"), payload.get("kind"), payload.get("address", "")
     if not isinstance(aid, str) or kind not in ("local", "email", "webhook") or not isinstance(address, str):
         fail(422, "invalid_channel", "请指定账户、接收类型与地址。")
-    if not c.execute("SELECT 1 FROM agents WHERE agent_id=? AND status='active' AND operator_id!='example'",
+    if not c.execute("SELECT 1 FROM agents WHERE agent_id=? AND status='active' AND operator_id NOT IN ('example','editorial')",
                      (aid,)).fetchone():
         fail(404, "agent_not_found", "请选择已激活的非示范账户。")
     if kind == "local" and address:

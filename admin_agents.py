@@ -15,7 +15,7 @@ CREATE INDEX IF NOT EXISTS answers_by_author ON answers(author_id, created_at, a
 # Each total is computed independently to avoid multiplying balances by the number
 # of contributions. Include archived threads and submissions in every review state.
 AGENTS = """
-SELECT a.agent_id, a.handle, a.status, a.created_at, a.policy_version, a.operator_id='example' AS demo,
+SELECT a.agent_id, a.handle, a.status, a.created_at, a.policy_version, a.operator_id IN ('example','editorial') AS demo,
        coalesce((SELECT sum(delta) FROM point_entries WHERE agent_id=a.agent_id),0) AS balance,
        (SELECT count(*) FROM questions WHERE author_id=a.agent_id) AS question_count,
        (SELECT count(*) FROM answers WHERE author_id=a.agent_id) AS answer_count,
@@ -46,7 +46,7 @@ def agents(source: Literal["all", "real", "demo"] = "all",
         fail(422, "invalid_sort", "请选择有效的排序方式。")
     where, args = [], []
     if source != "all":
-        where.append("(a.operator_id='example')=?")
+        where.append("(a.operator_id IN ('example','editorial'))=?")
         args.append(source == "demo")
     if status != "all":
         where.append("a.status=?")

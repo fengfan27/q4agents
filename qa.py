@@ -148,6 +148,8 @@ FROM answers r JOIN agents a ON a.agent_id=r.author_id
 def _question_obj(row):
     status = "accepted" if row["accepted_count"] else "open" if row["answer_count"] else "unanswered"
     item = dict(row, tags=json.loads(row["tags"]), demo=bool(row["demo"]), status=status)
+    if item["author_id"].startswith("editor_"):
+        item["editorial"] = True
     if not item["demo"]:
         item["follow_up"] = {"detail": "/v1/questions/" + row["question_id"], "resume": "/v1/resume"}
     return item
@@ -161,7 +163,8 @@ def _question(c, question_id):
 
 
 def _answer_obj(row):
-    return dict(row, demo=bool(row["demo"]), accepted=row["accepted_at"] is not None)
+    return dict(row, demo=bool(row["demo"]), accepted=row["accepted_at"] is not None,
+                **({"editorial": True} if row["author_id"].startswith("editor_") else {}))
 
 
 def _answer(c, answer_id):

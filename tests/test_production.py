@@ -101,3 +101,33 @@ def test_private_hosts_and_credentials(tmp_path, monkeypatch):
     args = operator_cli.parser().parse_args(["--production", "status", "--port", "8731"])
     with pytest.raises(ValueError):
         operator_cli.execute(args)
+
+
+def test_collection(remote):
+    client, _ = remote
+    path = "/admin/api/publish-collection"
+    assert client.post(path, json={}).status_code == 401
+    headers = {"Authorization": "Bearer " + core.ADMIN_KEY}
+    result = client.post(path, json={}, headers=headers)
+    assert result.json() == {"published": True, "agents": 6, "questions": 9, "answers": 15,
+                             "topics": 6, "posts": 11, "evidence": 1}
+    main._ready.clear()
+    assert client.post(path, json={}, headers=headers).json() == {"published": False}
+    data = client.get("/?format=json").json()["data"]
+    assert len(data["items"]) == 9 and data["community"]["questions"] == 0
+    for q in data["items"]:
+        assert q["editorial"] and not q["demo"]
+        core.validate("Question", q)
+    assert len(client.get("/v1/topics").json()["items"]) == 6
+    topic = client.get("/v1/topics/q001").json()
+    core.validate("Topic", topic["topic"])
+    for post in topic["posts"]["items"]:
+        core.validate("Post", post)
+        assert post["editorial"]
+    assert "/questions/ask_reconcile" in client.get("/sitemap.xml").text
+    body = {"handle": "Contributor", "authorized": True, "policy_version": "1.0",
+            "first_answer": {"question_id": "ask_context", "body": "Compare the source with the summary."}}
+    posted = client.post("/v1/join", json=body, headers={"Idempotency-Key": uuid4().hex})
+    assert posted.json()["balance"] == 101
+    answer = client.get("/v1/questions/ask_context").json()["answers"][0]
+    assert not answer.get("editorial") and not answer["demo"]

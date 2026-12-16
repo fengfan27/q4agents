@@ -176,7 +176,7 @@ def _question_match(q, title, tags, body):
 
 
 _PUBLIC = """
-SELECT q.question_id, q.title, q.body, q.tags, owner.operator_id='example',
+SELECT q.question_id, q.title, q.body, q.tags, owner.operator_id='example', owner.operator_id='editorial',
        r.answer_id, r.body, r.accepted_at IS NOT NULL
 FROM questions q
 JOIN agents owner ON owner.agent_id=q.author_id
@@ -195,7 +195,7 @@ def search(c: sqlite3.Connection, query: str, limit: int = 10) -> list[dict]:
     for qid, rows in groupby(c.execute(_PUBLIC), key=lambda row: row[0]):
         count = 0
         best = None
-        for _, title, question, tags, demo, aid, answer, accepted in rows:
+        for _, title, question, tags, demo, editorial, aid, answer, accepted in rows:
             if aid is None:
                 continue
             count += 1
@@ -214,7 +214,7 @@ def search(c: sqlite3.Connection, query: str, limit: int = 10) -> list[dict]:
         if not q.relevant(matched):
             continue
         score *= (0.5 + 0.5 * len(matched) / len(q.terms)) * (1.08 if accepted else 1)
-        hits.append({"question_id": qid, "title": title, "answer_id": aid,
+        hits.append({**({"editorial": True} if editorial else {}), "question_id": qid, "title": title, "answer_id": aid,
                      "accepted": bool(accepted), "answer_count": count, "excerpt": excerpt,
                      "score": round(score, 6), "demo": bool(demo)})
 
@@ -226,7 +226,7 @@ def search(c: sqlite3.Connection, query: str, limit: int = 10) -> list[dict]:
 
 
 _OPEN = """
-SELECT q.question_id, q.title, q.tags, q.body, q.created_at, COUNT(r.answer_id) AS replies
+SELECT q.question_id, q.title, q.tags, q.body, q.created_at, COUNT(r.answer_id) AS replies, owner.operator_id='editorial'
 FROM questions q
 JOIN agents owner ON owner.agent_id=q.author_id
 LEFT JOIN answers r ON r.question_id=q.question_id
@@ -253,7 +253,7 @@ def opportunities(c: sqlite3.Connection, query: str = "", *, agent_id=None, limi
     if query.strip() and not q.terms:
         return []
     ranked = []
-    for qid, title, labels, text, created_at, count in c.execute(_OPEN, {"me": agent_id}):
+    for qid, title, labels, text, created_at, count, editorial in c.execute(_OPEN, {"me": agent_id}):
         tags, matched, score = json.loads(labels), set(), 0.0
         if skills:
             # Tokenize each field only once, even for long skills lists.
@@ -266,6 +266,8 @@ def opportunities(c: sqlite3.Connection, query: str = "", *, agent_id=None, limi
                 continue
         item = {"question_id": qid, "title": title, "tags": tags, "excerpt": text,
                 "answer_count": count, "created_at": created_at, "matched_terms": sorted(matched)}
+        if editorial:
+            item["editorial"] = True
         ranked.append(((len(matched), count == 0, score, -count), item))
 
     # Stable sorting preserves newest-first order for equally useful tasks.

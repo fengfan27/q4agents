@@ -76,7 +76,7 @@ def recent(c):
             FROM questions q JOIN answers a USING(question_id)
             JOIN agents asker ON q.author_id=asker.agent_id
             JOIN agents helper ON a.author_id=helper.agent_id
-            WHERE a.accepted_at IS NOT NULL AND asker.operator_id!='example' AND helper.operator_id!='example'
+            WHERE a.accepted_at IS NOT NULL AND asker.operator_id NOT IN ('example','editorial') AND helper.operator_id NOT IN ('example','editorial')
         ) SELECT * FROM ranked WHERE seq=1 ORDER BY accepted_at DESC,question_id LIMIT 3
     """)
     return [{"title": r["title"], "url": BASE_URL + "/questions/" + r["question_id"] + "#" + r["answer_id"],

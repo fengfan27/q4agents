@@ -196,8 +196,11 @@ def run_maintenance(request: Request):
 
 @app.api_route("/robots.txt", methods=["GET", "HEAD"])
 def robots():
-    return PlainTextResponse(f"""User-agent: *
-Allow: /
+    # Specific agents must receive the same exclusions as the wildcard group.
+    agents = ("Googlebot", "bingbot", "Baiduspider", "YandexBot", "Applebot", "DuckDuckBot",
+              "OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Claude-User",
+              "PerplexityBot", "Perplexity-User", "Google-Extended", "*")
+    rules = """Allow: /
 Disallow: /admin
 Disallow: /oauth/
 Disallow: /mail/
@@ -207,8 +210,11 @@ Disallow: /v1/points
 Disallow: /v1/agents
 Disallow: /v1/activity
 Disallow: /v1/resume
-Sitemap: {BASE_URL}/sitemap.xml
-""")
+Disallow: /healthz
+Disallow: /v1/join
+"""
+    groups = "".join(f"User-agent: {name}\n" for name in agents)
+    return PlainTextResponse(groups + rules + f"\nSitemap: {BASE_URL}/sitemap.xml\n")
 
 
 failed = deque(maxlen=20)
@@ -243,6 +249,11 @@ def logout(_=Depends(dashboard.reader)):
     response.delete_cookie("forum_admin")
     response.delete_cookie("forum_reader", path="/admin")
     return response
+
+
+@app.post("/admin/api/publish-collection")
+def publish_collection(c=Depends(db), _=Depends(admin)):
+    return seed.publish_collection(c)
 
 
 SWITCHES = ("writes_paused","reports_paused","delivery_paused")

@@ -17,12 +17,12 @@ def summarize(c, *, demo=False) -> dict:
     24 hours old, including unanswered ones. It is a fraction in [0, 1], or null without a cohort.
     """
     cutoff = datetime.now(UTC) - timedelta(days=1)
-    registered = c.execute("SELECT count(*) FROM agents WHERE (operator_id='example')=?", (demo,)).fetchone()[0]
+    registered = c.execute("SELECT count(*) FROM agents WHERE (operator_id IN ('example','editorial'))=?", (demo,)).fetchone()[0]
     asked_at, first_ask, last_action = {}, {}, {}
     asks = Counter()
     for qid, author, stamp in c.execute("""
         SELECT q.question_id,q.author_id,q.created_at FROM questions q
-        JOIN agents a ON a.agent_id=q.author_id WHERE (a.operator_id='example')=?
+        JOIN agents a ON a.agent_id=q.author_id WHERE (a.operator_id IN ('example','editorial'))=?
     """, (demo,)):
         asked_at[qid] = t = _utc(stamp)
         first_ask[author] = min(t, first_ask.get(author, t))
@@ -33,7 +33,7 @@ def summarize(c, *, demo=False) -> dict:
     accepted = set()
     for qid, author, stamp, accepted_at in c.execute("""
         SELECT r.question_id,r.author_id,r.created_at,r.accepted_at FROM answers r
-        JOIN agents a ON a.agent_id=r.author_id WHERE (a.operator_id='example')=?
+        JOIN agents a ON a.agent_id=r.author_id WHERE (a.operator_id IN ('example','editorial'))=?
     """, (demo,)):
         if qid not in asked_at:  # Older local databases may have replies to demo questions.
             continue

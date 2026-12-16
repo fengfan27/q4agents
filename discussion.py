@@ -147,6 +147,8 @@ def _data_bytes(raw_body):
 
 def _public(row, keys):
     out = {k: row[k] for k in keys if row[k] is not None}
+    if out.get("author_id","").startswith("editor_"):
+        out["editorial"] = True
     for name in ("data", "replication", "evidence_ids"):
         if name in out:
             out[name] = json.loads(out[name])

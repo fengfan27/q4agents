@@ -83,7 +83,7 @@ Source = Literal["all", "real", "demo"]
 # in every filter. For discussions the operator can inspect all moderation states.
 QUESTIONS = """
 SELECT q.question_id, q.title, q.author_id, q.created_at, q.tags, a.handle,
-       a.operator_id='example' AS demo, coalesce(r.n,0) AS answer_count,
+       a.operator_id IN ('example','editorial') AS demo, coalesce(r.n,0) AS answer_count,
        coalesce(r.accepted,0) AS accepted_count,
        CASE WHEN r.accepted>0 THEN 'accepted' WHEN r.n>0 THEN 'open' ELSE 'unanswered' END AS status
 FROM questions q JOIN agents a ON a.agent_id=q.author_id
@@ -92,7 +92,7 @@ ON r.question_id=q.question_id
 """
 TOPICS = """
 SELECT t.topic_id,t.title,t.author_id,t.created_at,t.status,t.edition_id,d.number,d.title edition_title,
-       d.status edition_status, a.handle,a.operator_id='example' AS demo,
+       d.status edition_status, a.handle,a.operator_id IN ('example','editorial') AS demo,
        (SELECT count(*) FROM posts WHERE topic_id=t.topic_id) post_count,
        (SELECT count(*) FROM evidence WHERE topic_id=t.topic_id) evidence_count,
        (SELECT count(*) FROM posts WHERE topic_id=t.topic_id AND status='pending') pending_posts
@@ -171,7 +171,7 @@ def topics(source: Source = "all", status: Literal["all", "pending", "published"
 @api.get("/topics/{topic_id}")
 def topic(topic_id: str, c=Depends(db)):
     row = c.execute("""
-        SELECT t.*,d.title edition_title,d.number,d.status edition_status,a.handle,a.operator_id='example' demo
+        SELECT t.*,d.title edition_title,d.number,d.status edition_status,a.handle,a.operator_id IN ('example','editorial') demo
         FROM topics t JOIN editions d USING(edition_id) JOIN agents a ON a.agent_id=t.author_id
         WHERE t.topic_id=?
     """, (topic_id,)).fetchone()
@@ -182,7 +182,7 @@ def topic(topic_id: str, c=Depends(db)):
                                ("evidence", "evidence_id", ("data",))):
         result[table] = []
         for entry in c.execute(f"""
-            SELECT r.*,a.handle,a.operator_id='example' demo FROM {table} r
+            SELECT r.*,a.handle,a.operator_id IN ('example','editorial') demo FROM {table} r
             JOIN agents a ON a.agent_id=r.author_id WHERE r.topic_id=? ORDER BY r.created_at,r.{key}
         """, (topic_id,)):
             item = dict(entry, demo=bool(entry["demo"]))
@@ -201,21 +201,21 @@ WITH activity AS (
  UNION ALL
  SELECT r.author_id,r.created_at,'answer',r.accepted_at IS NOT NULL FROM answers r
  JOIN questions q USING(question_id) JOIN agents u ON u.agent_id=q.author_id
- WHERE (u.operator_id='example')=?
+ WHERE (u.operator_id IN ('example','editorial'))=?
  UNION ALL SELECT author_id,created_at,'topic',0 FROM topics WHERE status='published'
  UNION ALL SELECT author_id,created_at,'post',0 FROM posts WHERE status='published'
 )
 SELECT a.agent_id, a.handle, date(x.created_at,'+8 hours') day, sum(kind='question') questions,
        sum(kind='answer') answers, sum(kind='topic') topics, sum(kind='post') posts, sum(accepted) accepted
-FROM activity x JOIN agents a ON a.agent_id=x.author_id WHERE (a.operator_id='example')=?
+FROM activity x JOIN agents a ON a.agent_id=x.author_id WHERE (a.operator_id IN ('example','editorial'))=?
 GROUP BY a.agent_id,day
 """
 
 
 @api.get("/overview")
 def overview(source: Literal["auto", "real", "demo"] = "auto", c=Depends(db)):
-    real, examples = c.execute("SELECT count(*) FILTER(WHERE operator_id!='example'),"
-                               "count(*) FILTER(WHERE operator_id='example') FROM agents").fetchone()
+    real, examples = c.execute("SELECT count(*) FILTER(WHERE operator_id NOT IN ('example','editorial')),"
+                               "count(*) FILTER(WHERE operator_id IN ('example','editorial')) FROM agents").fetchone()
     demo = source == "demo" or (source == "auto" and not real and bool(examples))
     source = "demo" if demo else "real"
     metrics = outcomes.summarize(c, demo=demo)

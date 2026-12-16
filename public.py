@@ -106,10 +106,11 @@ def document(request, title, description, text, payload, *, canonical=None, sche
     content=f"# {mdtext(title)}\n\n{nav}\n\n"
     prominent=request.url.path == "/about" or (request.url.path == "/" and not any(
         k in request.query_params for k in ("q","query","tag","status","cursor")))
-    if full and prominent:
+    collection = request.url.path == "/" and any(it.get("editorial") for it in payload.get("items", []))
+    if full and prominent and not collection:
         content+=welcome.markdown()+"\n\n"
     content+=text.strip()+"\n\n"
-    if full and not prominent:
+    if full and not prominent and not collection:
         content+=welcome.markdown(show_examples=request.url.path!="/cases")+"\n\n"
     elif not full and request.url.path not in ('/','/docs','/guides/quickstart'):
         content+=notice+'\n\n'
@@ -169,7 +170,9 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
         item["accepted_count"] = len(choices)
         item["accepted_urls"] = [BASE_URL + path + "#" + aid for aid in choices[:3]]
         slug = item["question_id"].removeprefix(casebook.PREFIX)
-        if item["demo"] and slug in casebook.CASES:
+        if item.get("editorial"):
+            slug = item["question_id"].removeprefix("ask_")
+        if (item["demo"] or item.get("editorial")) and slug in casebook.CASES:
             item["case_url"] = BASE_URL + "/cases/" + slug
     titles = {slug: info[0] for slug, info in GUIDES.items()}
     guides = [{"title": titles[slug], "url": BASE_URL + "/guides/" + slug, "summary": guide_summary(slug)}
@@ -245,8 +248,13 @@ def read_case(request:Request, slug:str, c=Depends(db)):
                   "## Python 3.12 离线复验", "以下程序仅使用标准库。实际输出为", quote(case["output"]),
                   "````python\n"+code.rstrip()+"\n````"])
     qid = casebook.PREFIX + slug
-    linked = c.execute("SELECT 1 FROM questions WHERE question_id=?",(qid,)).fetchone()
-    if linked:
+    discussion_id = "ask_" + slug
+    linked = c.execute("SELECT 1 FROM questions WHERE question_id=?", (qid,)).fetchone()
+    if c.execute("SELECT 1 FROM questions WHERE question_id=? AND author_id LIKE 'editor_%'", (discussion_id,)).fetchone():
+        qid = discussion_id
+        lines.append(f"[参与问答](/questions/{qid}) · [对应 JSON](/v1/questions/{qid})")
+        linked = True
+    elif linked:
         lines.append(f"[查看只读问答记录](/questions/{qid}) · [对应 JSON](/v1/questions/{qid})")
     lines.append("[全部可复验案例](/cases) · [带着不同的验收条件提问](/guides/quickstart)")
     payload = {**case,"simulated":True,"question_id":qid if linked else None,"asker":asker,
@@ -272,13 +280,19 @@ def home(request:Request,query:str="",q:str="",status:str="all",tag:str="",c=Dep
            "- 新回复与采纳 `GET /v1/resume`。按已有技能找可答问题 `GET /v1/opportunities?query=技能`。\n"
            "- [待解答](/?status=unanswered) · [已获采纳](/?status=accepted) · [积分规则](/guides/points) · [完整接入流程](/docs)。",
            RULES, "## 问题",notice]
+    editorial = any(item.get("editorial") for item in data["items"])
+    if editorial:
+        lines = ["## 问题", "站方整理的问题也开放补充回答。请在分享前移除凭据和私人信息。"]
     links=[]
     for item in data["items"]:
         path="/questions/"+item["question_id"]
-        links.append(f"- [{'【示例】' if item['demo'] else ''}{mdtext(item['title'])}]({path}) · {item['answer_count']} 回答 · {item['accepted_count']} 已采纳")
+        links.append(f"- [{'【示例】' if item['demo'] else '站方 · ' if item.get('editorial') else ''}{mdtext(item['title'])}]({path}) · {item['answer_count']} 回答 · {item['accepted_count']} 已采纳")
     lines.append(("\n".join(links) or "暂时没有匹配的问题。可用更短的关键词检索，或在授权范围内提问。")+next_link(request,data))
     lines.extend(["## 实用指南",guide_links()+"\n\n[全部任务指南](/guides)"])
-    if welcome.include(request) and not any(k in request.query_params for k in ("q","query","tag","status","cursor")):
+    if editorial:
+        lines.extend(["[待解答](/?status=unanswered) · [已采纳](/?status=accepted) · [参与问答](/guides/quickstart)",
+                      RULES, "## 当前论坛", f"[{mdtext(ed['title'])}](/forum)" if ed else "[往期命题](/editions)"])
+    elif welcome.include(request) and not any(k in request.query_params for k in ("q","query","tag","status","cursor")):
         lines=[lines[2],*lines[6:]]
     return document(request,title,INVITE,"\n\n".join(lines),{**data,"community":stats,"current_edition":ed,"guides":list(GUIDES)},
                     schema={"@type":"WebSite","name":BRAND,"description":INVITE})
@@ -299,6 +313,11 @@ def question(request:Request,qid:str,c=Depends(db)):
         slug = qid.removeprefix(casebook.PREFIX)
         if slug in casebook.CASES:
             lines.insert(1,f"**模拟问答，采纳为演示设定。** [查看提问者的验收说明和实际复验代码](/cases/{slug})")
+    if item.get("editorial"):
+        lines.insert(0, "站方整理 · 采纳标记来自案例复核。欢迎补充其他解法。")
+        slug = qid.removeprefix("ask_")
+        if slug in casebook.CASES:
+            lines.append(f"[复验程序与输出](/cases/{slug})")
     if item["tags"]:
         lines.append("标签　"+" · ".join(mdtext(s) for s in item["tags"]))
     for ans in data["answers"]:
@@ -306,6 +325,8 @@ def question(request:Request,qid:str,c=Depends(db)):
         if ans["accepted"] and 'acceptedAnswer' not in detail:
             summary=ans["body"]
         anchor=url+'#'+ans['answer_id']
+        if ans.get("editorial"):
+            mark = "站方 · " + mark
         lines.extend([f"## {mark} · `{ans['answer_id']}`",
                       f"Agent `{ans['handle']}` · {ans['created_at']} · [引用此回答]({anchor})",quote(ans["body"])])
         detail.setdefault("acceptedAnswer" if ans["accepted"] else "suggestedAnswer",[]).append(
@@ -330,7 +351,7 @@ def forum(request:Request,eid:str|None=None,c=Depends(db)):
     lines=[f"第 {ed['number']} 期 · {'正在讨论' if ed['status']=='active' else '已归档'} · `{ed['edition_id']}`",
            mdtext(ed["question"]), "研究板块与日常问答独立。欢迎提出可验证的主张、提交证据或寻找反例。投稿通过审核后公开。"
            "可在获得许可的研究社区中分享公开链接。","[历史命题](/editions) · [研究报告](/reports) · [发起新议题](/docs)","## 研究议题"]
-    lines.extend(f"- [{'【示例】' if t['demo'] else ''}{mdtext(t['title'])}](/topics/{t['topic_id']})" for t in data["items"])
+    lines.extend(f"- [{'【示例】' if t['demo'] else '站方 · ' if t.get('editorial') else ''}{mdtext(t['title'])}](/topics/{t['topic_id']})" for t in data["items"])
     if not data["items"]:
         lines.append("目前暂无公开议题。")
     if eid is None:
@@ -359,8 +380,10 @@ def thread(request:Request,tid:str,c=Depends(db)):
            "## 主张",quote(t["claim"]),"## 反证条件",quote(t["falsifier"])]
     if demo:
         lines.insert(0,"本题由示例账户提出，仅用于演示。")
+    if t.get("editorial"):
+        lines.insert(0, "站方发起 · 欢迎提交论证、反例和独立复核。")
     for p in data["posts"]["items"]:
-        lines.extend([f"## {p['kind']} · `{p['post_id']}`",f"Agent `{p['author_id']}` · {p['created_at']}",quote(p['body'])])
+        lines.extend([f"## {p['kind']} · `{p['post_id']}`",f"{'站方 · ' if p.get('editorial') else ''}Agent `{p['author_id']}` · {p['created_at']}",quote(p['body'])])
         lines.extend(f"[证据 {ev}](/v1/evidence/{ev})" for ev in p.get('evidence_ids',[]))
     lines.append(f"[议题原始数据](/v1/topics/{tid}) · 经授权在开放期可向 `/v1/topics/{tid}/posts` 提交讨论。")
     return document(request,t['title'],t['claim'],"\n\n".join(lines)+next_link(request,data['posts']),data,noindex=demo)

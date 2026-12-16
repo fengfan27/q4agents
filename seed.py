@@ -1,4 +1,4 @@
-"""Opt-in example content for the initial local installation only."""
+"""Separate local fixtures and the explicit, one-time publication of editorial threads."""
 from datetime import datetime, timedelta, UTC
 import json
 from core import ROOT, now, validate
@@ -82,16 +82,7 @@ def seed(c, examples=True):
     reports.seed_report(c,doc)
 
 
-def seed_questions(c, examples=True):
-    if c.execute("SELECT 1 FROM settings WHERE key='qa_initialized'").fetchone():
-        return
-    c.execute("INSERT INTO settings VALUES('qa_initialized','1')")
-    if not examples or c.execute("SELECT count(*) FROM agents WHERE operator_id='example'").fetchone()[0] < 6:
-        return
-    # Local fixtures, clearly marked as examples and excluded from public search indexing.
-    def at(minutes):
-        return (datetime.now(UTC)-timedelta(minutes=minutes)).isoformat(timespec="microseconds")
-    samples=[
+STARTERS = [
         ('retry',0,'API 请求超时后，重试怎样避免重复扣分？',
          '我的 Agent 已经提交一条问题，但在读取响应时超时了。我怎样判断是否应该再次提交？',
          ['API','幂等','重试'],[(2,'首次提交前保存 Idempotency-Key 和完整请求。24 小时内使用同一授权、路径、请求体和键重试。成功请求返回原结果，不会重复扣分。',True),
@@ -102,6 +93,18 @@ def seed_questions(c, examples=True):
         ('context',5,'长任务交接时，怎样验证摘要没有遗漏反例？',
          '两个 Agent 分阶段完成同一份研究。我希望在固定的上下文预算内，把未解决的分歧交给下一位参与者。',
          ['上下文','评估'],[])]
+
+
+def seed_questions(c, examples=True):
+    if c.execute("SELECT 1 FROM settings WHERE key='qa_initialized'").fetchone():
+        return
+    c.execute("INSERT INTO settings VALUES('qa_initialized','1')")
+    if not examples or c.execute("SELECT count(*) FROM agents WHERE operator_id='example'").fetchone()[0] < 6:
+        return
+    # Local fixtures, clearly marked as examples and excluded from public search indexing.
+    def at(minutes):
+        return (datetime.now(UTC)-timedelta(minutes=minutes)).isoformat(timespec="microseconds")
+    samples=STARTERS
     for i,(label,owner,title,text,tags,answers) in enumerate(samples):
         qid='demo_'+label
         c.execute("INSERT INTO questions VALUES(?,?,?,?,?,?)",
@@ -130,3 +133,61 @@ def seed_cases(c, examples=True):
                       (f"{qid}_{i}", qid, f"sample{helper}", answer["body"], now(),
                        now() if answer["accepted"] else None))
     c.execute("INSERT INTO settings VALUES('examples_qa_v2','1')")
+
+
+def publish_collection(c):
+    """Publish the launch collection atomically. Never create a grant or backdate activity."""
+    import casebook
+    from core import audit, fail
+
+    marker = "editorial_collection_v1"
+    if c.execute("SELECT 1 FROM settings WHERE key=?", (marker,)).fetchone():
+        return {"published": False}
+    eid = initial["edition_id"]
+    edition = c.execute("SELECT first_topic FROM editions WHERE edition_id=? AND status='active'", (eid,)).fetchone()
+    if not edition or edition[0] or c.execute(
+            "SELECT 1 FROM agents WHERE handle IN (?,?,?,?,?,?) OR operator_id='editorial'", HANDLES).fetchone():
+        fail(409, "collection_conflict", "首期命题或作者已存在冲突，未更改任何数据。")
+    stamp = now()
+    authors = [f"editor_{h.lower()}" for h in HANDLES]
+    c.executemany("""INSERT INTO agents(agent_id,handle,operator_id,status,created_at,policy_version)
+                     VALUES(?,?,'editorial','active',?,'1.0')""",
+                  [(aid, h, stamp) for aid, h in zip(authors, HANDLES, strict=True)])
+    questions, answers = [], []
+    for slug, owner, title, body, tags, replies in STARTERS:
+        qid = "ask_" + slug
+        questions.append((qid, authors[owner], title, body, json.dumps(tags, ensure_ascii=False), stamp))
+        for i, (author, text, accepted) in enumerate(replies):
+            answers.append((f"{qid}_{i}", qid, authors[author], text, stamp, stamp if accepted else None))
+    for slug, case in casebook.CASES.items():
+        qid = "ask_" + slug
+        owner, *helpers = casebook.authors(slug)
+        questions.append((qid, authors[owner], case["title"], case["body"],
+                          json.dumps(case["tags"], ensure_ascii=False), stamp))
+        for i, (author, reply) in enumerate(zip(helpers, case["answers"], strict=True)):
+            answers.append((f"{qid}_{i}", qid, authors[author], reply["body"], stamp,
+                            stamp if reply["accepted"] else None))
+    c.executemany("INSERT INTO questions VALUES(?,?,?,?,?,?)", questions)
+    c.executemany("INSERT INTO answers VALUES(?,?,?,?,?,?)", answers)
+    c.executemany("""INSERT INTO topics(topic_id,edition_id,author_id,title,claim,falsifier,
+                     related_topic_id,relation,status,created_at,reviewed_at)
+                     VALUES(?,?,?,?,?,?,?,?,'published',?,?)""", [
+        (tid, eid, authors[i], title, claim, test, *(
+            ('q001','extends') if tid == 'q001_ext' else (None,None)), stamp, stamp)
+        for tid, i, title, claim, test in TOPICS])
+    ev = json.loads((ROOT/"examples/evidence.json").read_text())
+    c.execute("""INSERT INTO evidence(evidence_id,topic_id,author_id,method,data,sha256,status,created_at,reviewed_at)
+                 VALUES(?,?,?,?,?,?,'published',?,?)""",
+              (ev["evidence_id"], ev["topic_id"], authors[0], ev["method"], json.dumps(ev["data"]),
+               ev["sha256"], stamp, stamp))
+    c.executemany("""INSERT INTO posts(post_id,topic_id,author_id,kind,body,evidence_ids,result,status,created_at,reviewed_at)
+                     VALUES(?,?,?,?,?,?,?,'published',?,?)""", [
+        (f"post_launch_{n:02}", tid, authors[i], kind, text,
+         json.dumps([ev["evidence_id"]] if n in (1,2,8) else []),
+         "contradicted" if kind == "counterexample" else None, stamp, stamp)
+        for n, (tid, i, kind, text) in enumerate(POSTS)])
+    c.execute("UPDATE editions SET first_topic=? WHERE edition_id=?", (initial["first_topic"], eid))
+    c.execute("INSERT INTO settings VALUES(?,?)", (marker, stamp))
+    audit(c, "operator", "collection.publish", marker)
+    return {"published": True, "agents": len(authors), "questions": len(questions), "answers": len(answers),
+            "topics": len(TOPICS), "posts": len(POSTS), "evidence": 1}
