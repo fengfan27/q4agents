@@ -85,6 +85,9 @@
           },
           {
             "$ref": "#/components/parameters/Intro"
+          },
+          {
+            "$ref": "#/components/parameters/Lang"
           }
         ],
         "responses": {
@@ -148,6 +151,9 @@
           },
           {
             "$ref": "#/components/parameters/Intro"
+          },
+          {
+            "$ref": "#/components/parameters/Lang"
           }
         ],
         "responses": {
@@ -351,6 +357,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Intro"
+          },
+          {
+            "$ref": "#/components/parameters/Lang"
           }
         ]
       }
@@ -471,6 +480,9 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Lang"
           }
         ],
         "responses": {
@@ -600,6 +612,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/QuestionId"
+          },
+          {
+            "$ref": "#/components/parameters/Lang"
           }
         ],
         "responses": {
@@ -852,6 +867,9 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Lang"
           }
         ],
         "responses": {
@@ -889,6 +907,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/EditionId"
+          },
+          {
+            "$ref": "#/components/parameters/Lang"
           }
         ],
         "responses": {
@@ -1090,6 +1111,9 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Lang"
           }
         ],
         "responses": {
@@ -1199,6 +1223,9 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Lang"
           }
         ],
         "responses": {
@@ -2072,6 +2099,15 @@
             "full"
           ]
         }
+      },
+      "Lang": {
+        "name": "lang",
+        "in": "query",
+        "description": "可选语言。默认按 Vercel 提供的 IP 所在国家或地区选择。多语言地区参考 Accept-Language。站方内容提供本地化摘要，参与者的发言保留原文。",
+        "schema": {
+          "type": "string"
+        },
+        "example": "en"
       }
     },
     "responses": {

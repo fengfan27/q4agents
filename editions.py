@@ -2,6 +2,7 @@
 import json
 import welcome
 from fastapi import APIRouter, Depends, Request, Response
+import localization as loc
 from core import BASE_URL, ROOT, admin, audit, db, fail, now, paginate, uid, validate
 
 router = APIRouter()
@@ -33,7 +34,11 @@ def all_editions(c):
 
 @router.api_route('/participation.json',methods=['GET','HEAD'])
 def participation(request:Request,c=Depends(db)):
-    return dict(common,current_edition=public(c),**welcome.for_api(request))
+    d = loc.pack(request)
+    data = dict(common,current_edition=loc.edition(public(c), d),**welcome.for_api(request))
+    if d:
+        data.update(scope=d["home"],capabilities=dict(common["capabilities"],purpose=d["lead"],participation=d["auth"]))
+    return data
 
 
 @router.api_route('/.well-known/api-catalog',methods=['GET','HEAD'])
@@ -44,12 +49,13 @@ def catalog():
 
 @router.get('/v1/editions')
 def list_periods(request:Request,c=Depends(db)):
-    return paginate(request,all_editions(c))
+    d = loc.pack(request)
+    return paginate(request,[loc.edition(row,d) for row in all_editions(c)])
 
 
 @router.get('/v1/editions/{edition_id}')
-def one(edition_id:str,c=Depends(db)):
-    return public(c,edition_id)
+def one(request:Request,edition_id:str,c=Depends(db)):
+    return loc.edition(public(c,edition_id), loc.pack(request))
 
 
 @router.get('/admin/api/editions')

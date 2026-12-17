@@ -5,6 +5,7 @@ import unicodedata
 
 from fastapi import APIRouter, Depends, Request
 
+import localization as loc
 from core import agent, audit, body, db, fail, finish, now, paginate, uid
 
 router = APIRouter()
@@ -174,7 +175,7 @@ def _answer(c, answer_id):
     return _answer_obj(row)
 
 
-def questions(c, query="", status="all", tag=""):
+def questions(c, query="", status="all", tag="", *, translations=None):
     if status not in {"all", "unanswered", "open", "accepted"} or len(query) > 200 or len(tag) > 24:
         fail(400, "invalid_filter", "请核对问题状态、搜索词（最多 200 字）和标签（最多 24 字）。")
     query, tag = _fold(query.strip()), _fold(tag.strip())
@@ -195,6 +196,9 @@ def questions(c, query="", status="all", tag=""):
             continue
         if query and item["question_id"] not in hits:
             fields = (item["title"], item["body"], *item["tags"])
+            if translations and item.get("editorial"):
+                entry = translations["qa"][item["question_id"].removeprefix("ask_")]
+                fields += (entry["title"], entry["body"], *entry["answers"])
             if not any(query in _fold(text) for text in fields):
                 continue
         result.append(item)
@@ -210,12 +214,18 @@ def detail(c, question_id):
 
 @router.get("/v1/questions")
 def list_questions(request: Request, query: str = "", status: str = "all", tag: str = "", c=Depends(db)):
-    return paginate(request, questions(c, query, status, tag))
+    d = loc.pack(request)
+    page = paginate(request, questions(c, query, status, tag, translations=d))
+    page["items"] = [loc.editorial_question(row, d) for row in page["items"]]
+    return page
 
 
 @router.get("/v1/questions/{question_id}")
-def get_question(question_id: str, c=Depends(db)):
-    return detail(c, question_id)
+def get_question(request: Request, question_id: str, c=Depends(db)):
+    d = loc.pack(request)
+    data = detail(c, question_id)
+    return {"question":loc.editorial_question(data["question"],d),
+            "answers":[loc.editorial_question(a,d) for a in data["answers"]]}
 
 
 @router.post("/v1/questions")

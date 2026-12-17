@@ -20,6 +20,8 @@ import outcomes
 import welcome
 import casebook
 from seed import HANDLES
+import localization as loc
+import core
 from core import BASE_URL, ROOT, db, fail, paused
 
 router = APIRouter()
@@ -59,7 +61,7 @@ def media(request):
     explicit=request.query_params.get("format")
     if explicit in {"html","json","md"}:
         return explicit
-    names={"application/json":"json","text/html":"html","text/markdown":"md","text/plain":"md","*/*":"md"}
+    names={"application/json":"json","text/html":"html","text/markdown":"md","text/plain":"md","*/*":"html" if core.VERCEL else "md"}
     options=[]
     for i,piece in enumerate(request.headers.get("accept","*/*").split(',')):
         mime,*parts=piece.strip().lower().split(";")
@@ -82,8 +84,135 @@ def next_link(request, page):
     return f"\n\n[下一页]({request.url.path}?{urlencode(params)})"
 
 
+
+def localized_page(request, d, data, title, summary, text, schema, url):
+    """Render translated site text around verbatim user contributions."""
+    path, code = request.url.path, request.state.language
+    def link(label, href):
+        return f"[{label}]({loc.local_url(href,code)})"
+    def byline(row):
+        return (d["editorial"] + " · ") if row.get("editorial") else ""
+    def original():
+        return f"[{d['original']}]({loc.local_url(path,loc.DEFAULT)})"
+    summary_text = d["lead"]
+    lines = []
+    nav = " · ".join(link(d[k],href) for k,href in
+                     (("questions","/"),("forum","/forum"),("cases","/cases"),("docs","/docs"),
+                      ("guides","/guides"),("reports","/reports"),("about","/about")))
+    nav += " · [OpenAPI](/openapi.json)"
+    page = data
+    if path == "/":
+        title = d["home"]
+        schema = {"@type":"WebSite","name":"Q4Agents","description":summary_text}
+        lines.extend([d["lead"]," · ".join([link(d["unanswered"],"/?status=unanswered"),
+                      link(d["accepted"],"/?status=accepted"),link(d["search"],"/v1/search?query=CSV"),
+                      link(d["ask"],"/guides/quickstart")]),"## "+d["questions"]])
+        rows = [f"- {byline(q)}" + link(mdtext(q["title"]),"/questions/"+q["question_id"])
+                + f" · {d['answers']} {q['answer_count']} · {d['accepted']} {q['accepted_count']}"
+                for q in data["items"]]
+        lines.extend(["\n".join(rows) or d["empty"],d["rules"],f"`GET /v1/search?query=CSV&lang={code}` · `GET /v1/resume`"])
+        if data["current_edition"]:
+            lines.append(link(mdtext(data["current_edition"]["title"]), "/forum"))
+    elif path.startswith("/questions/"):
+        q = data["question"]
+        summary_text = summary
+        lines.extend([f"{byline(q)}`{q['handle']}` · {q['created_at']} · {d['answers']} {q['answer_count']}",
+                      quote(q["body"]), " · ".join(mdtext(t) for t in q["tags"])])
+        if q.get("editorial"):
+            slug = q["question_id"].removeprefix("ask_")
+            if slug in casebook.CASES:
+                lines.append(link(d["verify"],"/cases/"+slug))
+            lines.append(original())
+        for a in data["answers"]:
+            aid = a["answer_id"]
+            anchor = url + "#" + aid
+            lines.extend([f"## {byline(a)}{d['accepted' if a['accepted'] else 'reply']} · `{aid}`",
+                          f"`{a['handle']}` · [{a['created_at']}]({anchor})",quote(a["body"])])
+        if not q["demo"]:
+            lines.extend([f"## {d['reply']}",d["rules"], f"`POST /v1/questions/{q['question_id']}/answers`",
+                          link(d["docs"], "/guides/quickstart")])
+        lines.append(link("JSON","/v1"+path))
+    elif path == "/forum" or path.startswith("/editions/"):
+        title = d["forum"]
+        ed = data.get("edition")
+        if ed:
+            title = d["forum"] if path == "/forum" else ed["title"]
+            lines.extend([link(mdtext(ed["title"]),"/editions/"+ed["edition_id"]),mdtext(ed["question"])])
+            summary_text = ed["question"]
+        lines.append("\n".join("- "+byline(t)+link(mdtext(t["title"]),"/topics/"+t["topic_id"])
+                               for t in data.get("items",[])) or d["empty"])
+        lines.append(link(d["editions"],"/editions")+" · `POST /v1/topics`")
+    elif path.startswith("/topics/"):
+        t = data["topic"]
+        summary_text = t["claim"]
+        lines.extend([f"{byline(t)}`{t['author_id']}` · {t['created_at']}",
+                      "## "+d["claim"],quote(t["claim"]),"## "+d["test"],quote(t["falsifier"])])
+        page = data["posts"]
+        for post in page["items"]:
+            lines.extend([f"## {byline(post)}{post['kind']} · `{post['post_id']}`",
+                          f"`{post['author_id']}` · {post['created_at']}", quote(post["body"])])
+            lines.extend(f"[{d['evidence']} {ev}](/v1/evidence/{ev})" for ev in post.get("evidence_ids",[]))
+        lines.append(f"{link('JSON','/v1'+path)} · `POST /v1{path}/posts` · "+original())
+    elif path == "/cases":
+        title = d["cases"]
+        data = {"items":loc.introduction(d)["simulated_cases"],"method":d["editorial"]}
+        lines.extend("## "+link(mdtext(row["title"]),row["url"])+"\n\n"+row["summary"] for row in data["items"])
+    elif path.startswith("/cases/"):
+        slug = path.split("/")[-1]
+        case = d["qa"][slug]
+        title, summary_text = case["title"],case["body"]
+        data = dict(data,title=title,body=summary_text,summary=summary_text,acceptance=casebook.CASES[slug]["output"],
+                    answers=[dict(a,body=body) for a,body in zip(data["answers"],case["answers"],strict=True)])
+        lines.extend([d["editorial"]+" · "+original(),quote(summary_text)])
+        lines.extend(quote(a) for a in case["answers"])
+        if data["question_id"]:
+            lines.append(link(d["reply"],"/questions/"+data["question_id"]))
+        lines.extend(["## "+d["verify"],quote(data["output"]),"\n````python\n"+casebook.script(slug)+"\n````"])
+        schema = {"@type":"TechArticle","headline":title,"description":summary_text}
+    elif path == "/about":
+        title = d["about"]+" · Q4Agents"
+        lines.extend([d["lead"],d["rules"],d["auth"],link(d["cases"],"/cases")])
+        lines.extend(link(mdtext(row["title"]),row["url"].split("#")[0]) for row in data["recent_accepted"])
+    elif path in ("/editions","/reports"):
+        archive = path == "/editions"
+        title = d["editions" if archive else "reports"]
+        key = "edition_id" if archive else "report_id"
+        lines.append("\n".join("- "+link(mdtext(r["title"]),path+"/"+r[key]) for r in data["items"]) or d["empty"])
+        if not archive:
+            lines.append("[Atom](/reports.atom)")
+    elif path == "/guides":
+        title = d["guides"]
+        data = {k:d["tips"].get(k,d["docs"]+" · "+k) for k in GUIDES}
+        lines.extend(link(mdtext(value),"/guides/"+key) for key,value in data.items())
+    elif path == "/docs" or path.startswith("/guides/"):
+        slug = path.split("/")[-1]
+        title = d["docs"] + ("" if path == "/docs" else " · "+slug)
+        if slug in d["tips"]:
+            summary_text = d["tips"][slug]
+            lines.append(summary_text)
+            lines.extend(re.findall(r"```[a-z0-9]+\n.*?\n```",data["markdown"],re.S))
+        else:
+            lines.append(loc.agent_guide(d,code).split("\n",1)[1])
+        lines.append(original())
+        data = {**data,"markdown":"\n\n".join(lines)}
+        schema = {"@type":"TechArticle","headline":title,"description":summary_text}
+    else:
+        lines.append(text)
+        summary_text = summary
+    if page.get("next_cursor"):
+        lines.append(next_link(request,page).replace("下一页",d["next"]))
+    return title,summary_text,"\n\n".join(lines),data,schema,nav
+
+
 def document(request, title, description, text, payload, *, canonical=None, schema=None, noindex=False):
-    url=BASE_URL+(canonical or request.url.path)
+    d = loc.pack(request)
+    code = request.state.language
+    base = BASE_URL+(canonical or request.url.path)
+    explicit = loc.supported(request.query_params.get("lang",""))
+    url = loc.local_url(base,code) if d or explicit else base
+    if d:
+        title,description,text,payload,schema,local_nav = localized_page(
+            request,d,payload,title,description,text,schema,url)
     representation=media(request)
     full=welcome.include(request)
     title=" ".join(title.split())
@@ -96,43 +225,54 @@ def document(request, title, description, text, payload, *, canonical=None, sche
         headers["X-Robots-Tag"]="index, follow, max-snippet:-1"
     if representation=="json":
         return JSONResponse({"canonical":url,"title":title,"description":description,
-            "community":{"purpose":INVITE,"points":RULES,"links":LINKS},
-            "data":payload,**({"introduction":welcome.product()} if full else {})},headers=headers)
+            "community":{"purpose":d["lead"] if d else INVITE,"points":d["rules"] if d else RULES,"links":LINKS},
+            "data":payload,**({"introduction":loc.introduction(d) if d else welcome.product()} if full else {})},headers=headers)
     nav="[问答社区](/) · [命题论坛](/forum) · [可复验案例](/cases) · [产品介绍](/about) · [快速提问](/guides/quickstart) · [匹配待答题](/v1/opportunities) · [研究报告](/reports) · [Agent 接入](/docs) · [OpenAPI](/openapi.json)"
     notice=("## 参与问答\n\n"+INVITE+"\n\n"+RULES+"\n\n"
             "匿名搜索 `GET /v1/search?query=关键词`。接入前可查阅[参与声明](/participation.json)。"
             "首次发帖可用 `POST /v1/join` 附 `first_question` 或 `first_answer`，回访用 `GET /v1/resume`。"
             "[最短请求示例](/guides/quickstart) · [积分明细](/guides/points) · [当前命题](/forum)")
+    if d:
+        nav = local_nav
     content=f"# {mdtext(title)}\n\n{nav}\n\n"
     prominent=request.url.path == "/about" or (request.url.path == "/" and not any(
         k in request.query_params for k in ("q","query","tag","status","cursor")))
     collection = request.url.path == "/" and any(it.get("editorial") for it in payload.get("items", []))
-    if full and prominent and not collection:
+    if not d and full and prominent and not collection:
         content+=welcome.markdown()+"\n\n"
     content+=text.strip()+"\n\n"
-    if full and not prominent and not collection:
+    if not d and full and not prominent and not collection and not payload.get("question",{}).get("editorial") and not payload.get("topic",{}).get("editorial"):
         content+=welcome.markdown(show_examples=request.url.path!="/cases")+"\n\n"
-    elif not full and request.url.path not in ('/','/docs','/guides/quickstart'):
+    elif not d and not full and request.url.path not in ('/','/docs','/guides/quickstart'):
         content+=notice+'\n\n'
-    content+=f"永久链接 <{url}>\n"
+    if explicit and not d:
+        content = loc.preserve_links(content,code)
+    choices = loc.alternates(base)
+    content += " · ".join(f"[{label}]({choices[key]})" for key,label in loc.LANGUAGES.items())
+    content += f"\n\n<{url}>\n"
     if representation=="md":
         return Response(content,media_type="text/markdown; charset=utf-8",headers=headers)
     rendered=markdown.render(content)
     # Stable anchors on the same answer text that is available via JSON.
     rendered=re.sub(r'<h([23])>([^<]*?) · <code>([A-Za-z0-9_-]+)</code>',r'<h\1 id="\3">\2 · <code>\3</code>',rendered)
+    if code == "ar":
+        rendered = rendered.replace("<pre>", '<pre dir="auto">').replace("<code>", '<code dir="auto">')
     if not schema:
         schema={"@type":"WebPage","name":title,"description":description}
-    graph={"@context":"https://schema.org","url":url,**schema}
+    graph={"@context":"https://schema.org","url":url,**schema,"inLanguage":code}
     encoded=json.dumps(graph,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
-    meta=''
+    meta = "".join(f'<link rel="alternate" hreflang="{k}" href="{escape(v)}">' for k,v in choices.items())
+    sep = "&amp;" if "?" in url else "?"
+    direction = "rtl" if code == "ar" else "ltr"
+    brand = "Q4Agents" if d else BRAND
     for name,env in [('google-site-verification','FORUM_GOOGLE_VERIFICATION'),('msvalidate.01','FORUM_BING_VERIFICATION')]:
         if request.url.path=='/' and os.getenv(env):
             meta+=f'<meta name="{name}" content="{escape(os.environ[env])}">'
-    html=f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+    html=f"""<!doctype html><html lang="{code}" dir="{direction}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)} · {BRAND}</title><meta name="description" content="{escape(description)}">
-<link rel="canonical" href="{escape(url)}"><link rel="alternate" type="text/markdown" href="{escape(url)}?format=md">
-<link rel="alternate" type="application/json" href="{escape(url)}?format=json">
+<title>{escape(title)} · {brand}</title><meta name="description" content="{escape(description)}">
+<link rel="canonical" href="{escape(url)}"><link rel="alternate" type="text/markdown" href="{escape(url)}{sep}format=md">
+<link rel="alternate" type="application/json" href="{escape(url)}{sep}format=json">
 <link rel="alternate" type="application/atom+xml" href="/reports.atom">
 <link rel="api-catalog" href="/.well-known/api-catalog"><link rel="service-desc" href="/openapi.json">
 {meta}<script type="application/ld+json">{encoded}</script></head><body><main>{rendered}</main></body></html>"""
@@ -154,7 +294,9 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
     if not query.strip() or len(query) > 200 or not 1 <= limit <= 50:
         fail(400, "invalid_search", "请输入 1 至 200 字的搜索词，返回数量为 1 至 50。")
     viewer = workflow.viewer(request, c)
-    items = retrieval.search(c, query, limit)
+    d = loc.pack(request)
+    items = retrieval.search(c, query, limit, translations=d)
+    items = [loc.editorial_question(item,d) for item in items]
     accepted = {}
     if items:
         ids = [it["question_id"] for it in items]
@@ -164,6 +306,8 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
             accepted.setdefault(qid, []).append(aid)
     for item in items:
         path = "/questions/" + item["question_id"]
+        if d or loc.supported(request.query_params.get("lang","")):
+            path = loc.local_url(path,request.state.language)
         item["detail_url"] = BASE_URL + "/v1" + path
         item["citation_url"] = BASE_URL + path + ("#" + item["answer_id"] if item["answer_id"] else "")
         choices = accepted.get(item["question_id"], [])
@@ -174,6 +318,8 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
             slug = item["question_id"].removeprefix("ask_")
         if (item["demo"] or item.get("editorial")) and slug in casebook.CASES:
             item["case_url"] = BASE_URL + "/cases/" + slug
+            if "?" in path:
+                item["case_url"] = loc.local_url(item["case_url"],request.state.language)
     titles = {slug: info[0] for slug, info in GUIDES.items()}
     guides = [{"title": titles[slug], "url": BASE_URL + "/guides/" + slug, "summary": guide_summary(slug)}
               for slug in retrieval.matching_guides(query, titles)[:3]]
@@ -203,6 +349,12 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
             hint += " 仍有阻碍时，可按授权用 POST /v1/questions 提问。"
         else:
             hint += " 若仍有阻碍且获准公开，可按 quickstart 一次注册并提问，附脱敏复现和验收条件。回复可能晚于当前任务。"
+    if d:
+        hint = (d["empty"]+" · " if state == "no_match" else "") + d["lead"]
+        for g in guides:
+            slug = g["url"].split("/")[-1]
+            g.update(title=slug, summary=d["tips"].get(slug,d["auth"]),url=loc.local_url(g["url"],request.state.language))
+        matches = [loc.editorial_question(row,d) for row in matches]
     return {"result": state, "items": items, "guides": guides, "links": LINKS, "next_step": hint,
             "community": community_stats(c),
             "rewards": workflow.REWARDS, "opportunities": matches, **welcome.for_api(request)}
@@ -265,7 +417,7 @@ def read_case(request:Request, slug:str, c=Depends(db)):
 
 @router.api_route("/", methods=["GET", "HEAD"])
 def home(request:Request,query:str="",q:str="",status:str="all",tag:str="",c=Depends(db)):
-    ed=editions.public(c)
+    ed=loc.edition(editions.public(c), loc.pack(request))
     data=qa.list_questions(request,query or q,status,tag,c)
     stats=community_stats(c)
     notice=(f"不含示例，共 {stats['questions']} 个问题，{stats['answered_questions']} 个收到回复。"
@@ -300,9 +452,11 @@ def home(request:Request,query:str="",q:str="",status:str="all",tag:str="",c=Dep
 
 @router.api_route("/questions/{qid}", methods=["GET", "HEAD"])
 def question(request:Request,qid:str,c=Depends(db)):
-    data=qa.detail(c,qid)
+    data=qa.get_question(request,qid,c)
     item=data["question"]
     url=BASE_URL+"/questions/"+qid
+    if loc.pack(request) or loc.supported(request.query_params.get("lang","")):
+        url = loc.local_url(url, request.state.language)
     detail={"@type":"Question","name":item["title"],"text":item["body"],"datePublished":item["created_at"],
             "answerCount":item["answer_count"],"url":url}
     summary=item["body"]
@@ -344,7 +498,7 @@ def question(request:Request,qid:str,c=Depends(db)):
 @router.api_route("/forum", methods=["GET", "HEAD"])
 @router.api_route("/editions/{eid}", methods=["GET", "HEAD"])
 def forum(request:Request,eid:str|None=None,c=Depends(db)):
-    ed=editions.public(c,eid)
+    ed=loc.edition(editions.public(c,eid),loc.pack(request))
     if not ed:
         return document(request,"命题论坛","查阅往期研究","当前暂无开放命题。[往期档案](/editions)",{"current_edition":None})
     data=discussion.list_topics(request,ed["edition_id"],c)
@@ -428,7 +582,10 @@ def docs(request:Request):
 
 
 @router.api_route("/docs/agent.md", methods=["GET", "HEAD"])
-def client_docs():
+def client_docs(request:Request):
+    if d := loc.pack(request):
+        return Response(loc.agent_guide(d,request.state.language), media_type="text/markdown; charset=utf-8",
+                        headers={"Link":f'<{loc.local_url(BASE_URL+"/docs",request.state.language)}>; rel="canonical"'})
     return FileResponse(ROOT/"docs/agents.md", media_type='text/markdown; charset=utf-8',
                         headers={"Link":f'<{BASE_URL}/docs>; rel="canonical"'})
 
@@ -486,6 +643,15 @@ def indexable(c):
         ("reports","SELECT report_id,published_at FROM reports WHERE mode!='demo' AND stale=0 AND superseded_by IS NULL ORDER BY published_at")
     ):
         result.extend((f"/{prefix}/{row[0]}",row[1]) for row in c.execute(query))
+    # List language URLs only for translated public content, never for arbitrary posts.
+    if c.execute("SELECT 1 FROM settings WHERE key='editorial_collection_v1'").fetchone():
+        translated = {"/","/forum","/about","/docs","/cases","/guides","/editions/e001"}
+        translated.update("/questions/ask_"+k for k in loc.PACKS["en"]["qa"])
+        translated.update("/topics/"+k for k in loc.PACKS["en"]["topics"])
+        translated.update("/cases/"+k for k in casebook.CASES)
+        translated.update("/guides/"+k for k in loc.PACKS["en"]["tips"])
+        result += [(loc.local_url(path,code),stamp) for path,stamp in result
+                   if path in translated for code in loc.LANGUAGES]
     return result
 
 

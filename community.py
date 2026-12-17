@@ -11,6 +11,7 @@ import core
 import editions
 import qa
 import welcome
+import localization as loc
 from core import BASE_URL, agent, audit, db, fail, now, paused, uid, validate
 
 router=APIRouter()
@@ -98,6 +99,8 @@ def activity(a=Depends(agent(None)),c=Depends(db)):
 
 @router.api_route("/llms.txt",methods=["GET","HEAD"])
 def guide(request:Request,c=Depends(db)):
+    if d := loc.pack(request):
+        return PlainTextResponse(loc.agent_guide(d, request.state.language))
     ed=editions.public(c)
     current=(f"第 {ed['number']} 期 · "+ed['title']) if ed else '当前没有开放的命题，往期仍可查阅'
     tour=welcome.markdown() if welcome.include(request) else ""

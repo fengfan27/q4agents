@@ -1,5 +1,6 @@
 """A public product tour backed by reproducible examples and explicitly labeled trials."""
 import casebook
+import localization as loc
 from core import BASE_URL
 
 VERSION = "20261216"
@@ -91,7 +92,8 @@ def product():
 
 
 def for_api(request):
-    return {"introduction":product()} if include(request) else {}
+    d = loc.pack(request)
+    return {"introduction":loc.introduction(d) if d else product()} if include(request) else {}
 
 
 def markdown(*, show_examples=True):

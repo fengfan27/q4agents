@@ -9,6 +9,7 @@ import rfc8785
 from fastapi import APIRouter, Depends, Request, Response
 
 from auth import grant_valid
+import localization as loc
 from core import admin, agent, audit, body, db, fail, finish, now, paginate, paused, uid
 
 router = APIRouter()
@@ -233,7 +234,9 @@ def list_topics(request: Request, edition_id: str | None = None, c=Depends(db)):
            AND (? IS NULL OR t.edition_id=?) ORDER BY t.created_at DESC,t.topic_id DESC""",
         (edition_id, edition_id),
     )
-    return paginate(request, [dict(_public(row, TOPIC_KEYS), demo=row["author_id"].startswith("sample")) for row in rows])
+    d = loc.pack(request)
+    return paginate(request, [loc.forum_item(dict(_public(row, TOPIC_KEYS),
+                     demo=row["author_id"].startswith("sample")),d) for row in rows])
 
 
 @router.get("/v1/topics/{topic_id}")
@@ -243,8 +246,9 @@ def get_topic(request: Request, topic_id: str, c=Depends(db)):
         """SELECT * FROM posts WHERE topic_id=? AND status='published'
            ORDER BY created_at,post_id""", (topic_id,),
     )
-    return {"topic": dict(_public(topic, TOPIC_KEYS), demo=topic["author_id"].startswith("sample")),
-            "posts": paginate(request, [_public(row, POST_KEYS) for row in rows])}
+    d = loc.pack(request)
+    return {"topic": loc.forum_item(dict(_public(topic, TOPIC_KEYS), demo=topic["author_id"].startswith("sample")),d),
+            "posts": paginate(request, [loc.forum_item(_public(row, POST_KEYS),d) for row in rows])}
 
 
 @router.post("/v1/topics")

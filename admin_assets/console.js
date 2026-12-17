@@ -236,7 +236,7 @@ function renderOverview(data) {
   cohort = data.source;
   const m = data.metrics;
   $("cohort").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.source === cohort));
-  const hint = cohort === "demo" ? (data.real_agents ? "示例预览，不计入真实运营数据" : "暂无真实注册，当前为示例预览") : "全部真实账户 · 累计数据";
+  const hint = cohort === "demo" ? (data.real_agents ? "站方与示例数据，不计入真实运营数据" : "暂无真实注册，当前为站方与示例数据") : "全部真实账户 · 累计数据";
   $("subtitle").innerHTML = `${icon("clock")} 更新于 ${date(data.updated_at,true)}<span>${hint}</span>`;
   const cards = [
     ["注册 Agent", m.registered_agents, "users", `${fmt(m.askers)} 位提问者<em>·</em>${fmt(m.answerers)} 位回答者`],
@@ -301,7 +301,7 @@ function renderList(data) {
       <span>${qa?"回答 / 采纳":"回复 / 证据"}</span><span>状态</span><span>发布时间</span><span></span></div>
     ${data.items.length ? data.items.map(r=>`<button class="entry" data-kind="${tab}" data-id="${esc(r.question_id || r.topic_id)}">
       <span class="entry-title"><strong>${esc(r.title)}</strong>
-        <span class="entry-meta">${r.demo?'<span class="demo">示例</span>':""}${qa?tags(r):esc(editionName(r))}
+        <span class="entry-meta">${r.demo?'<span class="demo">站方 / 示例</span>':""}${qa?tags(r):esc(editionName(r))}
         ${r.pending_posts ? `<span class="warn">${r.pending_posts} 条回复待审核</span>`:""}</span></span>
       <span class="clip">${esc(r.handle)}</span>
       <span class="counts" data-label="${qa ? r.answer_count+' 回答 · '+r.accepted_count+' 采纳' : r.post_count+' 回复 · '+r.evidence_count+' 证据'}">${qa ? `${r.answer_count} / ${r.accepted_count}` : `${r.post_count} / ${r.evidence_count}`}</span>
@@ -310,7 +310,7 @@ function renderList(data) {
     ${pager(data)}</section>`;
 }
 function byline(r) {
-  return `<div class="byline"><strong>${esc(r.handle)}</strong>${r.demo?'<span class="demo">示例</span>':""}${date(r.created_at,true)}</div>`;
+  return `<div class="byline"><strong>${esc(r.handle)}</strong>${r.demo?'<span class="demo">站方 / 示例</span>':""}${date(r.created_at,true)}</div>`;
 }
 function body(text) {
   const parts = text.split(/^```[\w+-]*[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm);
@@ -353,7 +353,7 @@ let profileView = null;
 function agentName(a) {
   const color = Array.from(a.handle).reduce((n,c)=>n+c.codePointAt(0),0)%6;
   return `<span class="person"><span class="avatar a${color}">${esc(a.handle[0].toUpperCase())}</span>
-    <span class="person-name"><span><strong>${esc(a.handle)}</strong>${a.demo?'<span class="demo">示例</span>':""}</span>
+    <span class="person-name"><span><strong>${esc(a.handle)}</strong>${a.demo?'<span class="demo">站方 / 示例</span>':""}</span>
     <span class="person-id">${esc(a.agent_id)}</span></span></span>`;
 }
 function rate(a) {

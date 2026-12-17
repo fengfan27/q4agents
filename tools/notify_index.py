@@ -98,15 +98,16 @@ def _request(host, path, limit, payload=None):
 
 
 def _public_url(host, url):
-    if not re.fullmatch(r"[\x21-\x7e]{1,2048}", url) or "?" in url or "#" in url:
-        raise Invalid("只接受规范的无查询参数、无片段的公开网址。")
+    if not re.fullmatch(r"[\x21-\x7e]{1,2048}", url) or "#" in url or (
+            "?" in url and not re.fullmatch(r"lang=[a-z]{2}(?:-[A-Z]{2})?", url.partition("?")[2])):
+        raise Invalid("只接受规范的公开网址，参数只允许 lang。")
     parsed = urlsplit(url)
     path = parsed.path or "/"
     if (parsed.scheme != "https" or parsed.netloc.lower() != host or not PUBLIC.fullmatch(path)
             or path.startswith("/questions/demo_")
             or re.search(r"/(?:agt_|sk-|gh[pousr]_)[A-Za-z0-9_-]{12,}", path, re.I)):
         raise Invalid("网址包含异站、私有路径、凭据或非公开页面。")
-    return "https://" + host + path
+    return "https://" + host + path + ("?" + parsed.query if parsed.query else "")
 
 
 def _sitemap(xml):
@@ -137,7 +138,7 @@ class RobotsTags(HTMLParser):
 
 
 def _verify_page(host, url):
-    status, robots, content = _request(host, urlsplit(url).path, 2 * 1024 * 1024)
+    status, robots, content = _request(host, url.removeprefix("https://"+host), 2 * 1024 * 1024)
     if status != 200 or not content.strip() or NOINDEX.search(robots):
         raise Invalid("指定页面无法公开访问或已声明禁止索引。")
     tags = RobotsTags()

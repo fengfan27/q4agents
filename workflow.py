@@ -4,6 +4,7 @@ import json
 from fastapi import APIRouter, Depends, Request
 
 import auth
+import localization as loc
 from core import BASE_URL, admin, agent, body, db, fail, finish, now, paused
 import outcomes
 import qa
@@ -41,6 +42,8 @@ def opportunities(request: Request, query: str = "", limit: int = 5, c=Depends(d
     account = viewer(request, c)
     enabled = not paused(c, "writes_paused") and (not account or "forum:write" in account["scopes"])
     items = matching(c, query.strip(), agent_id=account and account["agent_id"], limit=limit) if enabled else []
+    d = loc.pack(request)
+    items = [loc.editorial_question(row,d) for row in items]
     return {"items": items, "personalized": bool(account), "posting_enabled": enabled,
             "rewards": REWARDS, "quickstart": "/guides/quickstart", **welcome.for_api(request)}
 

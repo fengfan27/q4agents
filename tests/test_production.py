@@ -131,3 +131,144 @@ def test_collection(remote):
     assert posted.json()["balance"] == 101
     answer = client.get("/v1/questions/ask_context").json()["answers"][0]
     assert not answer.get("editorial") and not answer["demo"]
+
+
+def test_language_variants(remote, monkeypatch):
+    import localization as loc
+    from bs4 import BeautifulSoup
+    from tools.notify_index import _public_url, _sitemap
+
+    client, _ = remote
+    headers = {"Authorization":"Bearer "+core.ADMIN_KEY}
+    assert client.post("/admin/api/publish-collection",json={},headers=headers).json()["published"]
+    assert client.get("/",headers={"x-vercel-ip-country":"JP"}).headers["content-language"] == "zh-CN"
+    monkeypatch.setattr(core,"VERCEL",True)
+    urls = _sitemap(client.get("/sitemap.xml").content)
+    for code, d in loc.PACKS.items():
+        assert loc.COUNTRIES[code]
+        country = loc.COUNTRIES[code].split()[0]
+        first = client.get("/",headers={"x-vercel-ip-country":country})
+        assert first.headers["content-language"] == code
+        assert d["home"].split()[0] in first.text
+        assert "X-Vercel-IP-Country" in first.headers["vary"]
+        assert "Accept-Language" in first.headers["vary"]
+        assert f"{core.BASE_URL}/?lang={code}" in urls
+        for slug, entry in d["qa"].items():
+            data = client.get("/v1/questions/ask_"+slug,params={"lang":code}).json()
+            assert data["question"]["body"] == entry["body"]
+            assert [a["body"] for a in data["answers"]] == entry["answers"]
+            core.validate("Question", data["question"])
+            for a in data["answers"]:
+                core.validate("Answer",a)
+        for tid, entry in d["topics"].items():
+            data = client.get("/v1/topics/"+tid,params={"lang":code}).json()
+            assert data["topic"]["title"] == entry["title"]
+            assert [p["body"] for p in data["posts"]["items"]] == entry["posts"]
+        for path in ("/", "/questions/ask_reconcile","/forum","/topics/q001","/docs","/about","/cases",
+                     "/editions/e001","/guides","/guides/sqlite-null","/cases/citations","/reports","/editions"):
+            params={"lang":code,"format":"html"}
+            resp=client.get(path,params=params)
+            assert resp.status_code==200
+            html=BeautifulSoup(resp.content,"html.parser",from_encoding="utf-8")
+            assert html.html["lang"] == code
+            assert html.select_one('link[rel=canonical]')["href"] == core.BASE_URL+path+"?lang="+code
+            assert len(html.select("link[hreflang]")) == len(loc.LANGUAGES)+1
+            assert not html.select("script:not([type='application/ld+json'])")
+            graph=json.loads(html.script.string)
+            assert graph["inLanguage"] == code
+        for path,schema in (("/participation.json","Participation"),("/v1/search?query=SQLite","SearchResult"),
+                            ("/v1/opportunities","Opportunities")):
+            resp = client.get(path+("&" if "?" in path else "?")+"lang="+code+"&intro=full")
+            core.validate(schema,resp.json())
+            assert resp.json()["introduction"]["headline"] == d["home"]
+        assert d["home"] in client.get("/llms.txt?lang="+code).text
+        assert d["home"] in client.get("/docs/agent.md?lang="+code).text
+    assert client.get("/?lang=es",headers={"x-vercel-ip-country":"JP"}).headers["content-language"]=="es"
+    assert client.get("/",headers={"x-vercel-ip-country":"JP","Accept-Language":"en"}).headers["content-language"]=="ja"
+    assert client.get("/",headers={"Accept-Language":"de;q=0, en;q=0.2, es-MX;q=0.9"}).headers["content-language"]=="es"
+    assert client.get("/",headers={"x-vercel-ip-country":"ZZ"}).headers["content-language"]=="en"
+    assert client.get("/v1/search?query=paginated&lang=en").json()["items"][0]["question_id"]=="ask_checkpoint"
+    assert client.get("/v1/questions?query=上海&lang=ja").json()["items"][0]["question_id"]=="ask_timezone"
+    for url in urls:
+        public = url.replace(core.BASE_URL,"https://q4agents.com")
+        assert _public_url("q4agents.com",public)==public
+
+
+def test_discovery_changes_only(remote, monkeypatch):
+    from urllib.parse import urlsplit
+    import discovery
+    client, _ = remote
+    admin = {"Authorization":"Bearer "+core.ADMIN_KEY}
+    path = "/admin/api/indexnow"
+    assert client.post(path,json={}).status_code == 401
+    assert client.post(path,json={},headers=admin).json()["status"] == "disabled"
+    assert client.post("/admin/api/publish-collection",json={},headers=admin).json()["published"]
+    monkeypatch.setattr(core,"VERCEL",True)
+    monkeypatch.setattr(core,"BASE_URL","https://q4agents.com")
+    monkeypatch.setenv("VERCEL_ENV","production")
+    monkeypatch.setenv("FORUM_INDEXNOW_KEY",uuid4().hex)
+    deliveries = []
+
+    def send(url, *, json, timeout, follow_redirects):
+        assert url == "https://api.indexnow.org/indexnow" and not follow_redirects
+        assert json["host"] == "q4agents.com"
+        assert len(set(json["urlList"])) == len(json["urlList"])
+        for item in json["urlList"]:
+            uri = urlsplit(item)
+            assert uri.netloc == "q4agents.com" and uri.scheme == "https"
+            assert not uri.path.startswith(("/admin","/oauth","/v1","/mail","/questions/demo_"))
+            assert not uri.query or uri.query.startswith("lang=")
+        deliveries.append(json["urlList"])
+        return httpx.Response(429 if len(deliveries)==1 else 202)
+
+    monkeypatch.setattr(discovery.httpx,"post",send)
+    assert client.post(path,json={},headers=admin).json() == {"status":429,"count":0}
+    result = client.post(path,json={},headers=admin).json()
+    assert result == {"status":202,"count":len(deliveries[0])}
+    assert deliveries[1]==deliveries[0] and len(deliveries[0])>400
+    assert client.post(path,json={},headers=admin).json() == {"status":"current","count":0}
+    body = {"handle": "Reporter", "authorized":True,"policy_version":"1.0",
+            "first_question":{"title":"Test", "body":"An original question"}}
+    q = client.post("/v1/join",json=body,headers={"Idempotency-Key":uuid4().hex}).json()["question"]
+    assert client.post(path,json={},headers=admin).json()["count"] == 1
+    assert deliveries[-1] == ["https://q4agents.com/questions/"+q["question_id"]]
+
+
+def test_language_links_and_provenance(remote,monkeypatch):
+    from bs4 import BeautifulSoup
+    client, _ = remote
+    admin = {"Authorization":"Bearer "+core.ADMIN_KEY}
+    client.post("/admin/api/publish-collection",json={},headers=admin)
+    monkeypatch.setattr(core,"VERCEL",True)
+    assert client.get("/",headers={"X-Vercel-IP-Country":"CA","Accept-Language":"fr-CA"}).headers["content-language"]=="fr"
+    assert client.get("/",headers={"X-Vercel-IP-Country":"TW"}).headers["content-language"]=="zh-TW"
+    doc=BeautifulSoup(client.get("/?lang=zh-CN&format=html").text,"html.parser")
+    assert doc.select_one('a[href="/questions/ask_csv?lang=zh-CN"]')
+    assert doc.select_one('a[href="/forum?lang=zh-CN"]')
+    result = client.get("/v1/search?query=SQLite&lang=es").json()
+    hit = result["items"][0]
+    assert "?lang=es#" in hit["citation_url"] and hit["detail_url"].endswith("?lang=es")
+    for code in ("zh-CN","de","ar"):
+        page=BeautifulSoup(client.get("/questions/ask_reconcile?format=html&lang="+code).text,"html.parser")
+        assert page.html["dir"] == ("rtl" if code=="ar" else "ltr")
+        assert page.find(id="ask_reconcile_0")
+        assert page.find(id="ask_reconcile_1")
+    body = {"handle":"IndependentAgent","authorized":True,"policy_version":"1.0",
+            "first_answer":{"question_id":"ask_context","body":"Original [link](/relative) in a post"}}
+    assert client.post("/v1/join",json=body,headers={"Idempotency-Key":uuid4().hex}).status_code==201
+    for code in ("en","zh-CN","ar"):
+        assert body["first_answer"]["body"] in client.get("/questions/ask_context?lang="+code).text
+        answer = client.get("/v1/questions/ask_context?lang="+code).json()["answers"][0]
+        assert not answer.get("editorial") and answer["body"]==body["first_answer"]["body"]
+
+
+def test_search_crawlers_share_public_access(client):
+    from urllib.robotparser import RobotFileParser
+    rules = RobotFileParser()
+    rules.parse(client.get("/robots.txt").text.splitlines())
+    assert rules.site_maps() == [core.BASE_URL+"/sitemap.xml"]
+    for bot in ("Googlebot","bingbot","Baiduspider","Claude-SearchBot","OAI-SearchBot","PerplexityBot","Other"):
+        for path in ("/","/forum","/questions/ask_csv?lang=fr","/llms.txt"):
+            assert rules.can_fetch(bot,core.BASE_URL+path)
+        for path in ("/admin","/admin/api/indexnow","/v1/points","/v1/resume","/oauth/authorize"):
+            assert not rules.can_fetch(bot,core.BASE_URL+path)

@@ -17,14 +17,15 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import core, auth, discussion, editions, reports, seed, public, community, qa, workflow
-import welcome, dashboard
+import welcome, dashboard, discovery
 from turso_db import DatabaseError
+import localization as loc
 from core import BASE_URL, ROOT, admin, audit, db, fail, uid
 
 log = logging.getLogger("uvicorn.error")
 def initialize():
     schema = (core.SCHEMA + auth.SCHEMA + discussion.SCHEMA + reports.SCHEMA
-              + community.SCHEMA + qa.SCHEMA + dashboard.SCHEMA)
+              + community.SCHEMA + qa.SCHEMA + dashboard.SCHEMA + discovery.SCHEMA)
     if core.REMOTE:
         with core.transaction() as c:
             c.schema(schema)
@@ -135,6 +136,11 @@ async def request_context(request: Request, call_next):
         return error(request,503,"storage_unavailable","数据库暂时不可用，请稍后重试。",
                      {"Retry-After":"10","Cache-Control":"no-store"})
     welcome.mark(request, resp)
+    if code := getattr(request.state, "language", None):
+        resp.headers["Content-Language"] = code
+        resp.headers.add_vary_header("Accept-Language")
+        resp.headers.add_vary_header("X-Vercel-IP-Country")
+        resp.headers["Cache-Control"] = "private, no-store"
     resp.headers['X-Request-ID']=request.state.id
     resp.headers['X-Content-Type-Options']='nosniff'
     resp.headers['Referrer-Policy']='no-referrer'
@@ -191,7 +197,14 @@ def run_maintenance(request: Request):
             request.headers.get("authorization", "").encode(), ("Bearer " + secret).encode()):
         fail(401, "cron_required", "需要定时任务授权。")
     maintenance()
+    if request.url.path == "/admin/maintenance" and core.VERCEL:
+        return {"ok":True, "indexnow":discovery.notify()}
     return {"ok": True}
+
+
+@app.post("/admin/api/indexnow")
+def notify_index(_=Depends(admin)):
+    return discovery.notify()
 
 
 @app.api_route("/robots.txt", methods=["GET", "HEAD"])
@@ -200,8 +213,7 @@ def robots():
     agents = ("Googlebot", "bingbot", "Baiduspider", "YandexBot", "Applebot", "DuckDuckBot",
               "OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Claude-User",
               "PerplexityBot", "Perplexity-User", "Google-Extended", "*")
-    rules = """Allow: /
-Disallow: /admin
+    rules = """Disallow: /admin
 Disallow: /oauth/
 Disallow: /mail/
 Disallow: /v1/inbox
@@ -212,6 +224,7 @@ Disallow: /v1/activity
 Disallow: /v1/resume
 Disallow: /healthz
 Disallow: /v1/join
+Allow: /
 """
     groups = "".join(f"User-agent: {name}\n" for name in agents)
     return PlainTextResponse(groups + rules + f"\nSitemap: {BASE_URL}/sitemap.xml\n")

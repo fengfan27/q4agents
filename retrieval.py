@@ -7,7 +7,7 @@ import sqlite3
 import unicodedata
 
 # Keep C++ and C# distinct from C. Dots/underscores delimit identifiers.
-_TOKEN = re.compile(r"([\u3400-\u9fff\U00020000-\U000323af]+)|[a-z0-9]+(?:\+\+|#)?")
+_TOKEN = re.compile(r"([\u3400-\u9fff\U00020000-\U000323af]+)|[^\W_]+(?:\+\+|#)?")
 _FILLER = re.compile(
     r"请问|如何|怎样|怎么|为什么|什么|能否|是否|我的|一个|这个|问题|遇到|出现|应该|可以|需要|"
     r"帮忙|请教|处理|解决|办法|发生|无法|错误|报错|失败|使用|请帮我"
@@ -185,7 +185,7 @@ ORDER BY q.question_id, r.created_at, r.answer_id
 """
 
 
-def search(c: sqlite3.Connection, query: str, limit: int = 10) -> list[dict]:
+def search(c: sqlite3.Connection, query: str, limit: int = 10, *, translations=None) -> list[dict]:
     """Return the best matching answer per public question, or its unanswered body."""
     q = _Query(query)
     if not q.terms or limit <= 0:
@@ -194,17 +194,24 @@ def search(c: sqlite3.Connection, query: str, limit: int = 10) -> list[dict]:
     hits = []
     for qid, rows in groupby(c.execute(_PUBLIC), key=lambda row: row[0]):
         count = 0
+        localized = translations["qa"].get(qid.removeprefix("ask_")) if translations else None
         best = None
         for _, title, question, tags, demo, editorial, aid, answer, accepted in rows:
             if aid is None:
                 continue
             count += 1
-            found = q.counts(answer)
+            match_text = answer
+            if localized and editorial and aid.startswith(qid+"_"):
+                match_text += " " + localized["answers"][int(aid.split("_")[-1])]
+            found = q.counts(match_text)
             weight = _frequency(found) * (1.15 if accepted else 1.0)
             rank = (len(q.diagnostics & found.keys()), len(q.focus & found.keys()), weight, accepted)
             if best is None or rank > best[0]:
                 best = (rank, aid, answer, found)
 
+        if localized and editorial:
+            title += " " + localized["title"]
+            question += " " + localized["body"]
         score, matched = _question_match(q, title, json.loads(tags), question)
         aid, accepted, excerpt = None, False, question
         if best is not None:
