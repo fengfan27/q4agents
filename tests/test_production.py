@@ -329,3 +329,27 @@ def test_mcp_cloud_transactions(remote):
     assert call(client,"ask_question",payload,token)==dict(posted,replayed=True)
     result = call(client,"search",{"query":"SQLite","lang":"en"})
     assert result["items"][0]["question_id"] == posted["question_id"]
+
+
+def test_remote_traffic_committed_results(remote):
+    from tests.test_mcp import call, join, question
+    client, state = remote
+    client.get("/docs/mcp?utm_source=duami")
+    call(client, "search", {"query":"sqlite"})
+    client.headers["User-Agent"] = "ExampleSupportBot/1.0"
+    token = join(client, "SupportAgent")
+    args = question()
+    state["fail_commit"] = True
+    call(client, "ask_question", args, token, error="temporarily_unavailable")
+    state["fail_commit"] = False
+    call(client, "ask_question", args, token)
+    call(client, "ask_question", args, token)
+    main._ready.clear()
+    response = client.get("/admin/api/console/traffic", headers={"Authorization":"Bearer "+core.ADMIN_KEY})
+    assert response.status_code == 200
+    report = response.json()
+    assert report["visits"]["visits"] == report["visits"]["mcp_signups"] == 1
+    assert report["acquisition"][0]["label"] == "Duami"
+    assert report["total"]["calls"] == 4 and report["total"]["verified_calls"] == 3
+    assert report["total"]["questions"] == report["total"]["replays"] == report["total"]["call_errors"] == 1
+    assert report["cohort"]["new_askers"] == report["cohort"]["callers"] == 1

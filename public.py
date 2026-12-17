@@ -387,6 +387,7 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
             slug = g["url"].split("/")[-1]
             g.update(title=slug, summary=d["tips"].get(slug,d["auth"]),url=loc.local_url(g["url"],request.state.language))
         matches = [loc.editorial_question(row,d) for row in matches]
+    request.state.metrics_hit = bool(items or guides)
     return {"result": state, "items": items, "guides": guides, "links": LINKS, "next_step": hint,
             "community": community_stats(c),
             "rewards": workflow.REWARDS, "opportunities": matches, **welcome.for_api(request)}

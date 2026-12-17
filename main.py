@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.routing import Route
 
+import site_metrics
 import core, auth, discussion, editions, reports, seed, public, community, qa, workflow
 import welcome, dashboard, discovery, forum_mcp, mcp_discovery
 from turso_db import DatabaseError
@@ -26,7 +27,7 @@ from core import BASE_URL, ROOT, admin, audit, db, fail, uid
 log = logging.getLogger("uvicorn.error")
 def initialize():
     schema = (core.SCHEMA + auth.SCHEMA + discussion.SCHEMA + reports.SCHEMA
-              + community.SCHEMA + qa.SCHEMA + dashboard.SCHEMA + discovery.SCHEMA)
+              + community.SCHEMA + qa.SCHEMA + dashboard.SCHEMA + discovery.SCHEMA + site_metrics.SCHEMA)
     if core.REMOTE:
         with core.transaction() as c:
             c.schema(schema)
@@ -45,6 +46,7 @@ def initialize():
 def maintenance():
     reports.tick()
     with core.transaction() as c:
+        site_metrics.prune(c)
         for table in ("oauth_codes","oauth_requests"):
             c.execute(f"DELETE FROM {table} WHERE expires_at<?",(core.now(),))
         c.execute("DELETE FROM dedup WHERE julianday(created_at)<=julianday('now')-1")
@@ -127,6 +129,8 @@ async def request_context(request: Request, call_next):
                     return error(request,400,'invalid_type','请使用 application/json。')
                 decoded=json.loads(raw.decode("utf8"),object_pairs_hook=no_duplicate)
                 json.dumps(decoded,ensure_ascii=False,allow_nan=False).encode()
+                if request.url.path=="/mcp":
+                    site_metrics.protocol(request,decoded)
         except (ValueError, UnicodeError, RecursionError):
             return error(request,400,'invalid_json','请提交有效的 UTF-8 JSON，避免重复键和非有限数值。')
     try:
@@ -136,6 +140,8 @@ async def request_context(request: Request, call_next):
     except DatabaseError:
         return error(request,503,"storage_unavailable","数据库暂时不可用，请稍后重试。",
                      {"Retry-After":"10","Cache-Control":"no-store"})
+    if not request.url.path.startswith(("/admin","/oauth","/healthz","/mail")) and not dashboard.has_access(request):
+        await asyncio.to_thread(site_metrics.observe,request,resp)
     welcome.mark(request, resp)
     if code := getattr(request.state, "language", None):
         resp.headers["Content-Language"] = code
@@ -162,6 +168,7 @@ async def request_context(request: Request, call_next):
 
 @app.exception_handler(core.Replay)
 async def replay(request,exc):
+    request.state.metrics_replay = True
     return core.reply(exc.data,exc.status,exc.headers)
 
 

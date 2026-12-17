@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException
 import core
 import localization as loc
 import public
+import site_metrics
 import qa
 
 VERSION = "1.0.0"
@@ -103,7 +104,7 @@ def write_tool(c, incoming, name, args):
     question = name == "ask_question"
     path = "/v1/questions" if question else "/v1/questions/"+args["question_id"]+"/answers"
     r = forum_request(incoming,path,args,write=True)
-    actor = core.require_agent(r,c,"forum:write")
+    actor = core.require_agent(incoming,c,"forum:write")
     payload = {k:args[k] for k in ("title","body","tags") if k in args}
     try:
         response = (qa.ask(r,payload,actor,c) if question else
@@ -128,7 +129,18 @@ def execute(incoming, name, args):
     if write:
         qa._check_text(args["idempotency_key"])
     with core.transaction(write=write) as c:
-        return write_tool(c,incoming,name,args) if write else read_tool(c,incoming,name,args)
+        if not write:
+            site_metrics.optional_identity(incoming,c)
+        data = write_tool(c,incoming,name,args) if write else read_tool(c,incoming,name,args)
+    # A JSON-RPC tool failure can still have HTTP 200. Mark only committed results.
+    incoming.state.metrics_completed = True
+    incoming.state.metrics_replay = data.get("replayed",False)
+    if name=="search":
+        incoming.state.metrics_hit = bool(data["items"] or data["guides"])
+    if write:
+        incoming.state.metrics_asked = name=="ask_question"
+        incoming.state.metrics_answered = name=="answer_question"
+    return data
 
 
 async def list_tools(ctx, params):

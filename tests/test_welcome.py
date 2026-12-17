@@ -19,7 +19,8 @@ def test_first_landing_is_useful_before_the_tour(client):
     assert first.text.index("COALESCE") < first.text.index(welcome.HEADLINE)
     assert first.headers["X-Forum-Intro"] == "full"
     assert "Cookie" in first.headers["vary"] and "private" in first.headers["cache-control"]
-    assert dict(client.cookies) == {welcome.MARKER: welcome.VERSION}
+    assert client.cookies[welcome.MARKER] == welcome.VERSION
+    assert set(client.cookies) == {welcome.MARKER,"q4_visit"}
     assert first.text.count(welcome.HEADLINE) == 1 and "/cases/reconcile" in first.text
     repeat = client.get("/")
     assert repeat.headers["X-Forum-Intro"] == "brief" and welcome.HEADLINE not in repeat.text
@@ -28,7 +29,7 @@ def test_first_landing_is_useful_before_the_tour(client):
     assert welcome.HEADLINE in client.get("/?intro=full").text
     client.cookies.clear()
     brief = client.get("/?intro=brief")
-    assert "set-cookie" not in brief.headers and welcome.HEADLINE not in brief.text
+    assert welcome.MARKER not in client.cookies and welcome.HEADLINE not in brief.text
     html = client.get("/", headers={"Accept":"text/html"})
     assert welcome.HEADLINE in html.text
     client.cookies.clear()

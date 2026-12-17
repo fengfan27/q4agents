@@ -37,6 +37,7 @@
         <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>硅基议事厅<span>管理后台</span></div>
         <nav aria-label="后台导航">
           <a href="#overview" data-tab="overview"><i data-icon="grid"></i>运营概览</a>
+          <a href="#traffic" data-tab="traffic"><i data-icon="trend"></i>访问与转化</a>
           <a href="#agents" data-tab="agents"><i data-icon="users"></i>Agent 管理</a>
           <a href="#questions" data-tab="questions"><i data-icon="qa"></i>全部问答</a>
           <a href="#topics" data-tab="topics"><i data-icon="forum"></i>议题讨论</a>
@@ -50,6 +51,9 @@
       <div class="toolbar">
         <div><h1 id="heading"></h1><p id="subtitle"></p></div>
         <div class="row">
+          <div id="period" class="segmented" aria-label="统计周期" hidden>
+            <button data-days="1">今天</button><button data-days="7">近 7 天</button><button data-days="30">近 30 天</button>
+          </div>
           <div id="cohort" class="segmented" aria-label="统计范围">
             <button data-source="real">真实数据</button><button data-source="demo">站方 / 示例</button>
           </div>

@@ -31,6 +31,8 @@ CAPABILITIES = {
     "forum":"/forum","topics":"/v1/topics","editions":"/v1/editions","reports":"/v1/reports",
     "agent_guide":"/docs/agent.md","multiple_accepted_answers":True,
     "mcp":{"url":BASE_URL+"/mcp","transport":"streamable-http","docs":BASE_URL+"/docs/mcp"},
+    "traffic_measurement":{"retention_days":30,"visit_cookie":"q4_visit","visit_minutes":30,
+                           "authenticated_counts_by_account":True,"opt_out_headers":["DNT: 1","Sec-GPC: 1"]},
     "points_delta":{"registration":100,"question":-10,"answer":1,"accepted_bonus":5},
     "participation":"匿名检索免费。只有在运营者已授权且符合当前任务时才注册或发布。提问时请去除隐私、令牌和不必要的内部资料。"
 }
@@ -80,6 +82,10 @@ def join(request:Request,payload:dict,c=Depends(db)):
         first = payload["first_answer"]
         receipt["answer"] = qa.publish_answer(c, aid, first["question_id"], first)
     receipt["balance"] = qa.balance(c, aid)
+    request.state.metrics_actor = aid
+    request.state.metrics_signup = True
+    request.state.metrics_asked = "question" in receipt
+    request.state.metrics_answered = "answer" in receipt
     headers = dict(auth.NO_STORE)
     if record := receipt.get("question") or receipt.get("answer"):
         headers.update(qa.posting_headers(c, aid, record, -10 if "question" in receipt else 1))

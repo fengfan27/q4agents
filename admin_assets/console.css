@@ -342,3 +342,86 @@ button.agent-row:hover,button.activity:hover {background:#f8fbfc}
   .agent-row .badge {margin-right:16px}
   .agent-row .icon {right:8px;top:23px}
 }
+
+/* Traffic and conversion */
+.traffic-view,.traffic-pair {display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr)}
+.traffic-pair {grid-template-columns:repeat(2,minmax(0,1fr))}
+.traffic-view .kpi p {min-height:1.5em}
+.metric-panel {gap:17px}
+.source-options {display:flex;gap:8px;flex-wrap:wrap}
+.metric-panel .empty {min-height:92px}
+.metric-note,.metric-notes p {font-size:13px;color:#637489;line-height:1.65}
+.metric-note {margin-top:auto}
+.metric-bar {display:block;background:#eff3f6;border-radius:6px}
+.browser-bar {--accent:#74bcd3}
+.other-bar {--accent:#b1bdcc}
+.probe-bar {--accent:#a793e6}
+.audience-rows,.rates {display:grid;gap:14px}
+.audience-line {display:grid;grid-template-columns:112px minmax(26px,1fr) 54px 56px;gap:10px;align-items:center;color:var(--text)}
+.audience-line strong,.audience-line .muted {text-align:right}
+.rates .split {margin-bottom:6px;color:var(--text)}
+.rates b {display:inline-block;color:var(--ink);font-size:14px;min-width:72px;text-align:right}
+#traffic-trend {margin-top:7px}
+.trend-columns {display:flex;gap:2%;justify-content:center;align-items:flex-end;height:184px;position:relative;
+  background:repeating-linear-gradient(0deg,transparent 0 39px,#edf1f5 39px 40px) 0 -23px}
+.trend-columns .column {max-width:55px}
+.trend-columns.month {gap:.45%}
+.trend-columns text {fill:var(--text);font-size:12px}
+.trend-columns.month text {display:none}
+.trend-columns .column:focus-visible {border-radius:3px}
+.data-scroll {overflow:auto;max-height:365px;min-width:0}
+.metric-table {border-collapse:separate;border-spacing:0;min-width:100%;color:var(--text);font-size:14px;white-space:nowrap}
+.metric-table th,.metric-table td {text-align:right;padding:12px 15px;border-bottom:1px solid #eef1f5}
+.metric-table tr>:first-child {text-align:left}
+.metric-table thead th {position:sticky;top:0;background:#f5f7fa;color:#5b6c81;font-weight:500;font-size:13px;z-index:1}
+.metric-table tbody th {font-weight:560}
+.metric-table tr:last-child>* {border-bottom:0}
+.metric-table tbody tr:hover {background:#f6fbfa}
+.metric-table code {font-size:13px}
+.traffic-person {gap:5px;color:var(--teal);font-weight:550}
+.traffic-person .icon {height:15px;width:15px}
+.metric-notes {padding:16px 24px}
+.metric-notes summary {font-weight:600;color:var(--text)}
+.metric-notes p {margin-top:8px}
+@media (min-width:861px) and (max-width:1190px) {
+  .top {gap:21px}
+  nav {gap:18px}
+  nav a {gap:5px;font-size:14px}
+  .brand span {display:none}
+}
+@media (min-width:861px) and (max-width:975px) {
+  .top {gap:16px}
+  nav {gap:14px}
+  nav a .icon {display:none}
+}
+@media (max-width:860px) {
+  .traffic-pair {grid-template-columns:minmax(0,1fr)}
+  nav {gap:12px}
+  nav a {font-size:14px;gap:5px}
+}
+@media (max-width:600px) {
+  nav {gap:3px}
+  nav a {font-size:13px}
+  nav a .icon {display:none}
+  .toolbar:has(#period:not([hidden])) .row {width:100%;justify-content:space-between}
+  #period button {padding-inline:10px}
+  .traffic-view .kpi {padding:14px 12px}
+  .traffic-view .kpi h2 {font-size:12px}
+  .traffic-view .kpi .tile {display:none}
+  .traffic-view .kpi p,.metric-note {font-size:12px}
+  .metric-panel,.metric-notes {padding:15px}
+  .metric-panel .panel-head {flex-wrap:wrap}
+  .metric-table th,.metric-table td {padding:10px 12px;font-size:13px}
+  .metric-table th:first-child {position:sticky;left:0}
+  .metric-table thead th:first-child {z-index:2}
+  .metric-table tbody th:first-child {background:white}
+  .audience-line {grid-template-columns:91px minmax(22px,1fr) 44px 46px;gap:6px;font-size:13px}
+  .rates .split {font-size:13px;gap:4px}
+  .rates b {min-width:50px;font-size:13px}
+  .metric-table code {font-size:12px}
+}
+@media (max-width:390px) {
+  nav {overflow-x:auto;gap:13px}
+  nav a {font-size:12px;flex:none}
+  #period button {padding-inline:7px}
+}

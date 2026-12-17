@@ -95,6 +95,9 @@ def transaction(write=True):
 def _request_transaction(request: Request):
     with transaction(request.method not in ("HEAD", "GET")) as c:
         yield c
+        if request.method=="GET" and "authorization" in request.headers and not request.url.path.startswith("/admin"):
+            from site_metrics import optional_identity
+            optional_identity(request,c)
 
 
 def db(connection=Depends(_request_transaction, scope="function")):

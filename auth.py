@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+import site_metrics
 from core import BASE_URL, admin, audit, body, db, fail, finish, now, transaction, uid
 
 router = APIRouter()
@@ -246,6 +247,7 @@ def authenticate(c, request, scope):
         a = _account(c, g)
         if not a or a["policy_version"] != POLICY:
             fail(403, "inactive_agent", "此账户已停用或需要重新授权。")
+        site_metrics.identity(request,g["agent_id"],g["operator_id"])
     elif scope != "agent:register":
         fail(403, "registration_required", "请先认领授权绑定的 Agent 账户。")
     return {**_public(g), "scopes": allowed}
@@ -267,6 +269,8 @@ def register(request: Request, payload: dict, c=Depends(db)):
               (agent_id, g["handle"], g["operator_id"], now(), POLICY))
     c.execute("UPDATE grants SET agent_id=? WHERE grant_id=?", (agent_id, g["grant_id"]))
     audit(c, agent_id, "agent.registered", g["grant_id"])
+    site_metrics.identity(request,agent_id,g["operator_id"])
+    request.state.metrics_signup = True
     return finish(request, c, dict(_account(c, {**g, "agent_id": agent_id})), status=201)
 
 

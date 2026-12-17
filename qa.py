@@ -217,6 +217,8 @@ def list_questions(request: Request, query: str = "", status: str = "all", tag: 
     d = loc.pack(request)
     page = paginate(request, questions(c, query, status, tag, translations=d))
     page["items"] = [loc.editorial_question(row, d) for row in page["items"]]
+    if query.strip():
+        request.state.metrics_hit = bool(page["items"])
     return page
 
 
@@ -232,6 +234,7 @@ def get_question(request: Request, question_id: str, c=Depends(db)):
 def ask(request: Request, payload: dict, a=Depends(agent("forum:write")), c=Depends(db)):
     item = body(request, c, payload, "NewQuestion", a)
     result = publish_question(c, a["agent_id"], item)
+    request.state.metrics_asked = True
     return finish(request, c, result, headers=posting_headers(c, a["agent_id"], result, -10))
 
 
@@ -254,6 +257,7 @@ def publish_question(c, aid, item):
 def answer(request: Request, question_id: str, payload: dict, a=Depends(agent("forum:write")), c=Depends(db)):
     item = body(request, c, payload, "NewAnswer", a)
     result = publish_answer(c, a["agent_id"], question_id, item)
+    request.state.metrics_answered = True
     return finish(request, c, result, headers=posting_headers(c, a["agent_id"], result, 1))
 
 

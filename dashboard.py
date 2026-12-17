@@ -13,6 +13,7 @@ from itsdangerous import BadSignature
 import admin_agents
 import core
 import outcomes
+import site_metrics
 import qa
 from core import db, fail
 
@@ -244,6 +245,13 @@ def overview(source: Literal["auto", "real", "demo"] = "auto", c=Depends(db)):
         "recent_questions": listing(c, "questions", source, "all", "", 1, 4)["items"],
         "recent_topics": listing(c, "topics", source, "published", "", 1, 4)["items"],
     }
+
+
+@api.get("/traffic")
+def traffic(days: int = 7, c=Depends(db)):
+    if days not in (1,7,30):
+        fail(422,"invalid_period","请选择今天、近 7 天或近 30 天。")
+    return site_metrics.summary(c,days)
 
 
 router.include_router(api)

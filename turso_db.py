@@ -88,7 +88,7 @@ class Connection:
         self.url = _endpoint(os.environ["TURSO_DATABASE_URL"])
         self.baton = None
 
-    def pipeline(self, requests, *, close=False):
+    def pipeline(self, requests, *, close=False, timeout=8):
         # A baton pins subsequent calls to the very same transaction. Never
         # replay a write after an ambiguous network failure.
         data = {"requests": requests}
@@ -97,7 +97,7 @@ class Connection:
         if close:
             requests.append({"type": "close"})
         try:
-            response = _client().post(self.url, json=data)
+            response = _client().post(self.url, json=data, timeout=timeout)
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -154,3 +154,8 @@ def transaction(write):
             with suppress(DatabaseError):
                 db.pipeline([_statement("ROLLBACK")], close=True)
         raise
+
+
+def write_metrics(statements):
+    """One bounded, non-retried pipeline after the forum transaction has closed."""
+    Connection().pipeline([_statement(sql,args) for sql,args in statements],close=True,timeout=2)
