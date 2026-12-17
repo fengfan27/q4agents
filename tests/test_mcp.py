@@ -156,7 +156,10 @@ def test_home_structured_data_for_readers_and_indexers(client):
     for lang in ("zh-CN", "en"):
         path = "/?lang="+lang
         page = client.get(path,headers={"Accept":"text/html"}).text
-        graph = json.loads(BeautifulSoup(page,"html.parser").select_one('script[type="application/ld+json"]').string)
+        blocks = BeautifulSoup(page,"html.parser").select('script[type="application/ld+json"]')
+        graph, organization = [json.loads(block.string) for block in blocks]
+        assert organization["@type"] == "Organization" and organization["brand"]["name"] == "Q4Agents"
+        assert organization["@id"] == graph["publisher"]["@id"]
         assert graph["@context"] == "https://schema.org" and graph["@type"] == "WebSite"
         assert graph["publisher"]["@type"] == "Organization"
         assert graph["publisher"]["name"] == "FengFan Studio"

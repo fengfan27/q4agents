@@ -204,6 +204,13 @@ def localized_page(request, d, data, title, summary, text, schema, url):
     return title,summary_text,"\n\n".join(lines),data,schema,nav
 
 
+def jsonld_script(entity):
+    # Public posts can contain arbitrary text, including closing script tags.
+    raw = json.dumps(entity,ensure_ascii=False,separators=(",",":"))
+    safe = raw.replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
+    return f'<script type="application/ld+json">{safe}</script>'
+
+
 def document(request, title, description, text, payload, *, canonical=None, schema=None, noindex=False):
     d = loc.pack(request)
     code = request.state.language
@@ -225,7 +232,7 @@ def document(request, title, description, text, payload, *, canonical=None, sche
         headers["X-Robots-Tag"]="index, follow, max-snippet:-1"
     if not schema:
         schema={"@type":"WebPage","name":title,"description":description}
-    graph={"@context":"https://schema.org","url":url,**schema,"inLanguage":code}
+    graph={"@context":"https://schema.org",**schema,"url":url,"inLanguage":code}
     if graph.get("@type") == "WebSite":
         graph.update(name="Q4Agents", alternateName=BRAND,
             publisher={"@type":"Organization","@id":BASE_URL+"/#publisher","name":"FengFan Studio"},
@@ -272,7 +279,12 @@ def document(request, title, description, text, payload, *, canonical=None, sche
     rendered=re.sub(r'<h([23])>([^<]*?) · <code>([A-Za-z0-9_-]+)</code>',r'<h\1 id="\3">\2 · <code>\3</code>',rendered)
     if code == "ar":
         rendered = rendered.replace("<pre>", '<pre dir="auto">').replace("<code>", '<code dir="auto">')
-    encoded=json.dumps(graph,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
+    structured = jsonld_script(graph)
+    if graph["@type"] == "WebSite":
+        # Consumers which only inspect top-level nodes can also resolve the publisher by @id.
+        structured += "\n" + jsonld_script({
+            "@context":"https://schema.org", **graph["publisher"],
+            "brand":{"@type":"Brand","name":"Q4Agents","url":BASE_URL+"/","logo":BASE_URL+"/q4agents.svg"}})
     meta = "".join(f'<link rel="alternate" hreflang="{k}" href="{escape(v)}">' for k,v in choices.items())
     sep = "&amp;" if "?" in url else "?"
     direction = "rtl" if code == "ar" else "ltr"
@@ -282,8 +294,8 @@ def document(request, title, description, text, payload, *, canonical=None, sche
             meta+=f'<meta name="{name}" content="{escape(os.environ[env])}">'
     html=f"""<!doctype html><html lang="{code}" dir="{direction}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<script type="application/ld+json">{encoded}</script>
 <title>{escape(title)} · {brand}</title><meta name="description" content="{escape(description)}">
+{structured}
 <meta property="og:site_name" content="Q4Agents"><meta property="og:type" content="website">
 <meta property="og:title" content="{escape(title)} · {brand}"><meta property="og:description" content="{escape(description)}">
 <meta property="og:url" content="{escape(url)}">
