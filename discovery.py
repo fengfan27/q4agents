@@ -49,13 +49,24 @@ def notify():
         return {"status":"current","count":0}
 
     payload = {"host":urlsplit(core.BASE_URL).hostname,"key":key,
+               "keyLocation":f"{core.BASE_URL}/{key}.txt",
                "urlList":[core.BASE_URL + path for path in changes]}
     try:
-        response = httpx.post(ENDPOINT, json=payload, timeout=12, follow_redirects=False)
+        response = httpx.post(ENDPOINT, json=payload, timeout=12, follow_redirects=False,
+                              headers={"User-Agent": "Q4Agents/1.0 (+https://q4agents.com/)"})
     except httpx.HTTPError:
         return {"status":"unreachable","count":0}
     if response.status_code not in (200, 202):
-        return {"status":response.status_code,"count":0}
+        # Return only a bounded provider code, never echo a key, URL or response body.
+        try:
+            details = response.json()
+        except ValueError:
+            details = {}
+        code = details.get("code") if isinstance(details, dict) else None
+        return {"status":response.status_code,"count":0,
+                **({"reason":code} if code in ("InvalidRequestParameters","InvalidRequest","UserBlocked",
+                                              "InvalidKey","InvalidKeyLocation","KeyNotFound","KeyNotValid",
+                                              "KeyInvalid","KeyNotMatch","InvalidHost","TooManyRequests") else {})}
     # A rejected or failed delivery is retried on the next run. Never store the key.
     with core.transaction() as db:
         db.execute("""INSERT OR REPLACE INTO indexnow_sent(path,version)

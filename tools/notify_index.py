@@ -186,7 +186,7 @@ def main(argv=None):
         result = {"host": host, "count": len(urls), "mode": "dry-run", "urlList": urls}
         if args.submit:
             status, _, _ = _request(INDEX_HOST, "/indexnow", 65536,
-                                    {"host": host, "key": key, "urlList": urls})
+                                    {"host": host, "key": key, "keyLocation": f"https://{host}/{key}.txt", "urlList": urls})
             if status not in (200, 202):
                 raise Invalid(f"IndexNow 返回 HTTP {status}，未确认接收。请检查配置和通知频率。")
             result.update(mode="submitted", status=status, verification_pending=status == 202,

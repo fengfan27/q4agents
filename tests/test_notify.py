@@ -66,7 +66,7 @@ def test_explicit_urls_and_one_submission(transport, capsys, status):
     assert KEY not in result.out + result.err and "never print" not in result.out + result.err
     assert calls == [(HOST, KEY_PATH, None), (HOST, "/questions/ask_1", None),
                      (HOST, "/guides/example-guide", None),
-                     ("api.indexnow.org", "/indexnow", {"host": HOST, "key": KEY, "urlList": [A, B]})]
+                     ("api.indexnow.org", "/indexnow", {"host": HOST, "key": KEY, "keyLocation": SITE + KEY_PATH, "urlList": [A, B]})]
     if status in {200, 202}:
         assert rc == 0 and json.loads(result.out)["verification_pending"] == (status == 202)
     else:

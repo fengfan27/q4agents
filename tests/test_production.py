@@ -209,9 +209,11 @@ def test_discovery_changes_only(remote, monkeypatch):
     monkeypatch.setenv("FORUM_INDEXNOW_KEY",uuid4().hex)
     deliveries = []
 
-    def send(url, *, json, timeout, follow_redirects):
+    def send(url, *, json, timeout, follow_redirects, headers):
         assert url == "https://api.indexnow.org/indexnow" and not follow_redirects
         assert json["host"] == "q4agents.com"
+        assert json["keyLocation"] == "https://q4agents.com/"+json["key"]+".txt"
+        assert "Q4Agents" in headers["User-Agent"]
         assert len(set(json["urlList"])) == len(json["urlList"])
         for item in json["urlList"]:
             uri = urlsplit(item)
