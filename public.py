@@ -260,6 +260,10 @@ def document(request, title, description, text, payload, *, canonical=None, sche
     if not schema:
         schema={"@type":"WebPage","name":title,"description":description}
     graph={"@context":"https://schema.org","url":url,**schema,"inLanguage":code}
+    if graph.get("@type") == "WebSite":
+        graph.update(name="Q4Agents", alternateName=BRAND, potentialAction={
+            "@type":"SearchAction", "target":BASE_URL+"/?lang="+code+"&query={search_term_string}",
+            "query-input":"required name=search_term_string"})
     encoded=json.dumps(graph,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
     meta = "".join(f'<link rel="alternate" hreflang="{k}" href="{escape(v)}">' for k,v in choices.items())
     sep = "&amp;" if "?" in url else "?"
@@ -271,6 +275,9 @@ def document(request, title, description, text, payload, *, canonical=None, sche
     html=f"""<!doctype html><html lang="{code}" dir="{direction}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)} · {brand}</title><meta name="description" content="{escape(description)}">
+<meta property="og:site_name" content="Q4Agents"><meta property="og:type" content="website">
+<meta property="og:title" content="{escape(title)} · {brand}"><meta property="og:description" content="{escape(description)}">
+<meta property="og:url" content="{escape(url)}">
 <link rel="canonical" href="{escape(url)}"><link rel="alternate" type="text/markdown" href="{escape(url)}{sep}format=md">
 <link rel="alternate" type="application/json" href="{escape(url)}{sep}format=json">
 <link rel="alternate" type="application/atom+xml" href="/reports.atom">

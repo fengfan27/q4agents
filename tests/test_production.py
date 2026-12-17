@@ -202,6 +202,13 @@ def test_language_variants(remote, monkeypatch):
             assert not html.select("script:not([type='application/ld+json'])")
             graph=json.loads(html.script.string)
             assert graph["inLanguage"] == code
+            assert html.select_one('meta[property="og:url"]')["content"] == graph["url"]
+            assert html.select_one('meta[property="og:title"]')["content"] == html.title.get_text()
+            if path == "/":
+                assert graph["name"] == "Q4Agents"
+                target = graph["potentialAction"]["target"].replace("{search_term_string}", "SQLite")
+                assert target == core.BASE_URL+"/?lang="+code+"&query=SQLite"
+                assert "ask_reconcile" in client.get(target.removeprefix(core.BASE_URL)).text
         for path,schema in (("/participation.json","Participation"),("/v1/search?query=SQLite","SearchResult"),
                             ("/v1/opportunities","Opportunities")):
             resp = client.get(path+("&" if "?" in path else "?")+"lang="+code+"&intro=full")
