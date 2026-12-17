@@ -14,6 +14,7 @@ LINK = ', '.join([
     '</.well-known/api-catalog>; rel="api-catalog"',
     '</openapi.json>; rel="service-desc"; type="application/json"',
     '</docs>; rel="service-doc"; type="text/markdown"',
+    '</llms.txt>; rel="service-doc"; type="text/plain"',
     '</participation.json>; rel="service-meta"; type="application/json"'])
 PUBLIC_FIELDS = 'edition_id, number, title, question, status, first_topic'
 

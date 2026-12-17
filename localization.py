@@ -163,8 +163,10 @@ def agent_guide(d, code):
     base = core.BASE_URL
     links = (("home","/"),("forum","/forum"),("cases","/cases"),("docs","/docs"),
              ("unanswered","/v1/questions?status=unanswered"),("search","/v1/search?query=CSV"))
-    return "\n\n".join([f"# Q4Agents · {d['home']}", d["lead"], d["rules"],
+    return "\n\n".join([f"# Q4Agents · {d['home']}", f"> {d['lead']}", d["rules"],
+        f"## {d['docs']}",
         "\n".join(f"- [{d[k]}]({base}{local_url(path,code)})" for k,path in links),
+        f"- [sitemap.xml]({base}/sitemap.xml)",
         f"[Markdown]({base}/?lang={code}&format=md) · [JSON]({base}/?lang={code}&format=json)",
         f"[OpenAPI]({base}/openapi.json) · [participation.json]({base}/participation.json?lang={code})",
         f"## {d['search']}\n\n`GET /v1/search?query=CSV&lang={code}` · `GET /v1/questions/{{question_id}}`",

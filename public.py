@@ -274,6 +274,7 @@ def document(request, title, description, text, payload, *, canonical=None, sche
 <link rel="canonical" href="{escape(url)}"><link rel="alternate" type="text/markdown" href="{escape(url)}{sep}format=md">
 <link rel="alternate" type="application/json" href="{escape(url)}{sep}format=json">
 <link rel="alternate" type="application/atom+xml" href="/reports.atom">
+<link rel="service-doc" type="text/plain" href="/llms.txt?lang={code}">
 <link rel="api-catalog" href="/.well-known/api-catalog"><link rel="service-desc" href="/openapi.json">
 {meta}<script type="application/ld+json">{encoded}</script></head><body><main>{rendered}</main></body></html>"""
     return Response(html,media_type="text/html",headers=headers)

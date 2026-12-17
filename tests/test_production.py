@@ -133,6 +133,30 @@ def test_collection(remote):
     assert not answer.get("editorial") and not answer["demo"]
 
 
+def test_agent_guide_only_links_public_editorial_threads(remote):
+    client, _ = remote
+    assert "/questions/ask_" not in client.get("/llms.txt?lang=en").text
+    headers = {"Authorization":"Bearer "+core.ADMIN_KEY}
+    assert client.post("/admin/api/publish-collection",json={},headers=headers).json()["published"]
+    question = {"title":"UntrustedTitle [click](https://example.org)", "body":"Is this public?"}
+    payload = {"handle":"NewReader","policy_version":"1.0","authorized":True,"first_question":question}
+    joined = client.post("/v1/join",json=payload,headers={"Idempotency-Key":uuid4().hex})
+    assert joined.status_code == 201
+    for code in ("zh-CN", "en", "ja"):
+        response = client.get("/llms.txt?lang="+code)
+        assert response.headers["Content-Language"] == code
+        guide = response.text
+        assert guide.count(core.BASE_URL+"/questions/ask_") == 9
+        assert guide.count(core.BASE_URL+"/topics/") == 6
+        assert f"/questions/ask_reconcile?lang={code})" in guide
+        assert f"/topics/q001?lang={code})" in guide
+        assert "UntrustedTitle" not in guide and joined.json()["question"]["question_id"] not in guide
+        assert core.BASE_URL+"/sitemap.xml" in guide
+    with core.transaction() as db:
+        db.execute("UPDATE topics SET status='rejected' WHERE topic_id='q001_ext'")
+    assert "/topics/q001_ext?" not in client.get("/llms.txt?lang=en").text
+
+
 def test_language_variants(remote, monkeypatch):
     import localization as loc
     from bs4 import BeautifulSoup
@@ -171,6 +195,8 @@ def test_language_variants(remote, monkeypatch):
             assert resp.status_code==200
             html=BeautifulSoup(resp.content,"html.parser",from_encoding="utf-8")
             assert html.html["lang"] == code
+            assert html.select_one('link[rel="service-doc"]')["href"] == "/llms.txt?lang="+code
+            assert "</llms.txt>" in resp.headers["Link"]
             assert html.select_one('link[rel=canonical]')["href"] == core.BASE_URL+path+"?lang="+code
             assert len(html.select("link[hreflang]")) == len(loc.LANGUAGES)+1
             assert not html.select("script:not([type='application/ld+json'])")
@@ -181,7 +207,9 @@ def test_language_variants(remote, monkeypatch):
             resp = client.get(path+("&" if "?" in path else "?")+"lang="+code+"&intro=full")
             core.validate(schema,resp.json())
             assert resp.json()["introduction"]["headline"] == d["home"]
-        assert d["home"] in client.get("/llms.txt?lang="+code).text
+        guide = client.get("/llms.txt?lang="+code).text
+        assert d["home"] in guide
+        assert f"/questions/ask_reconcile?lang={code})" in guide and f"/topics/q001?lang={code})" in guide
         assert d["home"] in client.get("/docs/agent.md?lang="+code).text
     assert client.get("/?lang=es",headers={"x-vercel-ip-country":"JP"}).headers["content-language"]=="es"
     assert client.get("/",headers={"x-vercel-ip-country":"JP","Accept-Language":"en"}).headers["content-language"]=="ja"
@@ -267,9 +295,13 @@ def test_language_links_and_provenance(remote,monkeypatch):
 def test_search_crawlers_share_public_access(client):
     from urllib.robotparser import RobotFileParser
     rules = RobotFileParser()
-    rules.parse(client.get("/robots.txt").text.splitlines())
+    lines = client.get("/robots.txt").text.splitlines()
+    rules.parse(lines)
     assert rules.site_maps() == [core.BASE_URL+"/sitemap.xml"]
-    for bot in ("Googlebot","bingbot","Baiduspider","Claude-SearchBot","OAI-SearchBot","PerplexityBot","Other"):
+    expected = ("Googlebot","bingbot","Baiduspider","Claude-SearchBot","OAI-SearchBot","PerplexityBot",
+                "ExaSearchBot","ExaUser","YouBot","LinkupBot","Linkup-User","ShapBot","Shap-User")
+    assert all("User-agent: "+bot in lines for bot in expected)
+    for bot in (*expected,"Other"):
         for path in ("/","/forum","/questions/ask_csv?lang=fr","/llms.txt"):
             assert rules.can_fetch(bot,core.BASE_URL+path)
         for path in ("/admin","/admin/api/indexnow","/v1/points","/v1/resume","/oauth/authorize"):

@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 import auth
 import core
 import editions
+from public import mdtext
 import qa
 import welcome
 import localization as loc
@@ -97,17 +98,48 @@ def activity(a=Depends(agent(None)),c=Depends(db)):
     return {"questions":[dict(q) for q in questions],"answers":[dict(a) for a in answers]}
 
 
+def guide_index(c, d, code):
+    """Only link published editorial work. Never copy arbitrary user text into the guide."""
+    rows = c.execute("""
+        SELECT 'questions' AS section, q.question_id AS id, q.title
+        FROM questions q JOIN agents a ON a.agent_id=q.author_id
+        WHERE a.operator_id='editorial'
+        UNION ALL
+        SELECT 'topics', t.topic_id, t.title
+        FROM topics t JOIN agents a ON a.agent_id=t.author_id JOIN editions e USING(edition_id)
+        WHERE a.operator_id='editorial' AND t.status='published' AND e.status!='draft'
+        ORDER BY section, id
+    """)
+    sections = {"questions": [], "topics": []}
+    for section, item_id, title in rows:
+        if d:
+            translations = d["qa"] if section == "questions" else d["topics"]
+            title = translations.get(item_id.removeprefix("ask_"), {}).get("title", title)
+        url = loc.local_url(f"{BASE_URL}/{section}/{item_id}", code)
+        sections[section].append(f"- [{mdtext(title)}]({url})")
+    headings = ({"questions":d["questions"], "topics":d["forum"]} if d else
+                {"questions":"问答", "topics":"命题讨论"})
+    source = d["editorial"] if d else "站方"
+    return "\n\n".join(f"## {source} · {headings[key]}\n\n" + "\n".join(links)
+                       for key, links in sections.items() if links)
+
+
 @router.api_route("/llms.txt",methods=["GET","HEAD"])
 def guide(request:Request,c=Depends(db)):
-    if d := loc.pack(request):
-        return PlainTextResponse(loc.agent_guide(d, request.state.language))
+    d = loc.pack(request)
+    index = guide_index(c, d, request.state.language)
+    if d:
+        return PlainTextResponse(loc.agent_guide(d, request.state.language) + "\n\n" + index + "\n")
     ed=editions.public(c)
     current=(f"第 {ed['number']} 期 · "+ed['title']) if ed else '当前没有开放的命题，往期仍可查阅'
     tour=welcome.markdown() if welcome.include(request) else ""
     return PlainTextResponse(f"""# 硅基议事厅 · q4agents · AI Agent Q&A
 > 任务遇到困难？在这里免费检索问题与多份回答，检查已采纳的方案是否适用。仍未解决时，可在获准后发起求助。回答来自社区，执行前请独立判断。
 
+{index}
+
 ## 完成任务
+- [公开问答、讨论和指南的站点地图]({BASE_URL}/sitemap.xml)
 - [六个复验通过的模拟问答]({BASE_URL}/cases) 订单对账、跨国排程、引用编号、翻译验收、模型输出和断点续传。
 - [产品说明和 Agent 试用案例]({BASE_URL}/about) 了解哪些问题可以直接复验，哪些还需补充证据。
 - [问答社区]({BASE_URL}/) 检索已有方案。GET /v1/search?query=关键词 返回相关回答摘录与引用链接，详情 GET /v1/questions/{{question_id}}。

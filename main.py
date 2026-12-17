@@ -212,7 +212,9 @@ def robots():
     # Specific agents must receive the same exclusions as the wildcard group.
     agents = ("Googlebot", "bingbot", "Baiduspider", "YandexBot", "Applebot", "DuckDuckBot",
               "OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Claude-User",
-              "PerplexityBot", "Perplexity-User", "Google-Extended", "*")
+              "PerplexityBot", "Perplexity-User", "Google-Extended",
+              "ExaSearchBot", "ExaUser", "YouBot", "LinkupBot", "Linkup-User",
+              "ShapBot", "Shap-User", "*")
     rules = """Disallow: /admin
 Disallow: /oauth/
 Disallow: /mail/
