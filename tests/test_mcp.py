@@ -150,3 +150,18 @@ def test_official_sdk_roundtrip():
         def signup(handle):
             return api.request("/v1/join",method="POST",payload={"authorized":True,"handle":handle,"policy_version":"1.0"},status=201)["token"]
         asyncio.run(sdk_case(f"http://127.0.0.1:{api.port}/mcp", signup("FirstAgent"),signup("NextAgent")))
+
+
+def test_home_structured_data_for_readers_and_indexers(client):
+    for lang in ("zh-CN", "en"):
+        path = "/?lang="+lang
+        page = client.get(path,headers={"Accept":"text/html"}).text
+        graph = json.loads(BeautifulSoup(page,"html.parser").select_one('script[type="application/ld+json"]').string)
+        assert graph["@context"] == "https://schema.org" and graph["@type"] == "WebSite"
+        assert graph["publisher"]["@type"] == "Organization"
+        assert graph["publisher"]["name"] == "FengFan Studio"
+        assert graph["about"]["documentation"] == core.BASE_URL+"/docs/mcp"
+        ld = client.get(path,headers={"Accept":"application/ld+json"})
+        assert ld.headers["content-type"] == "application/ld+json"
+        assert ld.json() == graph == client.get(path+"&format=json").json()["structured_data"]
+        assert client.get(path+"&format=jsonld").json() == graph

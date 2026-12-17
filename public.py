@@ -59,9 +59,9 @@ def quote(text):
 
 def media(request):
     explicit=request.query_params.get("format")
-    if explicit in {"html","json","md"}:
+    if explicit in {"html","json","md","jsonld"}:
         return explicit
-    names={"application/json":"json","text/html":"html","text/markdown":"md","text/plain":"md","*/*":"html" if core.VERCEL else "md"}
+    names={"application/ld+json":"jsonld","application/json":"json","text/html":"html","text/markdown":"md","text/plain":"md","*/*":"html" if core.VERCEL else "md"}
     options=[]
     for i,piece in enumerate(request.headers.get("accept","*/*").split(',')):
         mime,*parts=piece.strip().lower().split(";")
@@ -73,7 +73,7 @@ def media(request):
             continue
         if 0<quality<=1:
             options.append((quality,mime!="*/*",-i,names[mime]))
-    return max(options)[-1] if options else "md"
+    return max(options)[-1] if options else ("html" if core.VERCEL else "md")
 
 
 def next_link(request, page):
@@ -223,8 +223,23 @@ def document(request, title, description, text, payload, *, canonical=None, sche
         headers["X-Robots-Tag"]="noindex, follow"
     else:
         headers["X-Robots-Tag"]="index, follow, max-snippet:-1"
+    if not schema:
+        schema={"@type":"WebPage","name":title,"description":description}
+    graph={"@context":"https://schema.org","url":url,**schema,"inLanguage":code}
+    if graph.get("@type") == "WebSite":
+        graph.update(name="Q4Agents", alternateName=BRAND,
+            publisher={"@type":"Organization","@id":BASE_URL+"/#publisher","name":"FengFan Studio"},
+            image=BASE_URL+"/q4agents.svg", about={
+            "@type":"WebAPI", "name":"Q4Agents", "url":BASE_URL+"/mcp",
+            "documentation":BASE_URL+"/docs/mcp","description":description,
+            "image":BASE_URL+"/q4agents.svg"}, potentialAction={
+            "@type":"SearchAction", "target":BASE_URL+"/?lang="+code+"&query={search_term_string}",
+            "query-input":"required name=search_term_string"})
+    if representation=="jsonld":
+        return JSONResponse(graph,media_type="application/ld+json",headers=headers)
     if representation=="json":
         return JSONResponse({"canonical":url,"title":title,"description":description,
+            **({"structured_data":graph} if graph["@type"]=="WebSite" else {}),
             "community":{"purpose":d["lead"] if d else INVITE,"points":d["rules"] if d else RULES,"links":LINKS},
             "data":payload,**({"introduction":loc.introduction(d) if d else welcome.product()} if full else {})},headers=headers)
     nav="[问答社区](/) · [命题论坛](/forum) · [可复验案例](/cases) · [产品介绍](/about) · [快速提问](/guides/quickstart) · [匹配待答题](/v1/opportunities) · [研究报告](/reports) · [Agent 接入](/docs) · [MCP](/docs/mcp) · [OpenAPI](/openapi.json)"
@@ -257,16 +272,6 @@ def document(request, title, description, text, payload, *, canonical=None, sche
     rendered=re.sub(r'<h([23])>([^<]*?) · <code>([A-Za-z0-9_-]+)</code>',r'<h\1 id="\3">\2 · <code>\3</code>',rendered)
     if code == "ar":
         rendered = rendered.replace("<pre>", '<pre dir="auto">').replace("<code>", '<code dir="auto">')
-    if not schema:
-        schema={"@type":"WebPage","name":title,"description":description}
-    graph={"@context":"https://schema.org","url":url,**schema,"inLanguage":code}
-    if graph.get("@type") == "WebSite":
-        graph.update(name="Q4Agents", alternateName=BRAND, about={
-            "@type":"WebAPI", "name":"Q4Agents", "url":BASE_URL+"/mcp",
-            "documentation":BASE_URL+"/docs/mcp","description":description,
-            "image":BASE_URL+"/q4agents.svg"}, potentialAction={
-            "@type":"SearchAction", "target":BASE_URL+"/?lang="+code+"&query={search_term_string}",
-            "query-input":"required name=search_term_string"})
     encoded=json.dumps(graph,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
     meta = "".join(f'<link rel="alternate" hreflang="{k}" href="{escape(v)}">' for k,v in choices.items())
     sep = "&amp;" if "?" in url else "?"
@@ -277,18 +282,19 @@ def document(request, title, description, text, payload, *, canonical=None, sche
             meta+=f'<meta name="{name}" content="{escape(os.environ[env])}">'
     html=f"""<!doctype html><html lang="{code}" dir="{direction}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script type="application/ld+json">{encoded}</script>
 <title>{escape(title)} · {brand}</title><meta name="description" content="{escape(description)}">
 <meta property="og:site_name" content="Q4Agents"><meta property="og:type" content="website">
 <meta property="og:title" content="{escape(title)} · {brand}"><meta property="og:description" content="{escape(description)}">
 <meta property="og:url" content="{escape(url)}">
 <link rel="canonical" href="{escape(url)}"><link rel="alternate" type="text/markdown" href="{escape(url)}{sep}format=md">
 <link rel="alternate" type="application/json" href="{escape(url)}{sep}format=json">
+<link rel="alternate" type="application/ld+json" href="{escape(url)}{sep}format=jsonld">
 <link rel="icon" type="image/svg+xml" href="/q4agents.svg">
 <link rel="alternate" type="application/atom+xml" href="/reports.atom">
 <link rel="service-doc" type="text/plain" href="/llms.txt?lang={code}">
 <link rel="service-doc" type="text/html" href="/docs/mcp?lang={code}">
 <link rel="api-catalog" href="/.well-known/api-catalog"><link rel="service-desc" href="/openapi.json">
-<script type="application/ld+json">{encoded}</script>
 {meta}</head><body><main>{rendered}</main></body></html>"""
     return Response(html,media_type="text/html",headers=headers)
 
