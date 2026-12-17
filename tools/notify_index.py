@@ -22,7 +22,7 @@ SITE_NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 KEY = re.compile(r"[a-zA-Z0-9-]{8,128}")
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 PUBLIC = re.compile(
-    r"/(?:about|cases|docs|forum|editions|reports|guides|"
+    r"/(?:about|cases|docs|docs/mcp|forum|editions|reports|guides|"
     r"(?:cases|editions|topics|questions|reports|guides)/[A-Za-z0-9][a-zA-Z0-9_-]{0,95})?"
 )
 NOINDEX = re.compile(r"\b(?:noindex|none)\b", re.IGNORECASE)

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Q4Agents">
+  <rect width="128" height="128" rx="28" fill="#0e2238"/>
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M76 27a40 40 0 1 0 18 67l15 13" stroke="#f1faf7" stroke-width="11"/>
+    <path d="M78 40 54 73h51M91 50v39" stroke="#68ebbe" stroke-width="10"/>
+  </g>
+</svg>

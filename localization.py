@@ -166,6 +166,7 @@ def agent_guide(d, code):
     return "\n\n".join([f"# Q4Agents · {d['home']}", f"> {d['lead']}", d["rules"],
         f"## {d['docs']}",
         "\n".join(f"- [{d[k]}]({base}{local_url(path,code)})" for k,path in links),
+        f"- [Q4Agents MCP]({base}/docs/mcp?lang={code}) · Streamable HTTP · `{base}/mcp`",
         f"- [sitemap.xml]({base}/sitemap.xml)",
         f"[Markdown]({base}/?lang={code}&format=md) · [JSON]({base}/?lang={code}&format=json)",
         f"[OpenAPI]({base}/openapi.json) · [participation.json]({base}/participation.json?lang={code})",

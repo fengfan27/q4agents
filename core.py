@@ -141,13 +141,17 @@ def paused(c, key):
     return bool(c.execute("SELECT 1 FROM settings WHERE key=? AND value='1'", (key,)).fetchone())
 
 
+def require_agent(request, c, scope):
+    import auth
+    a = auth.authenticate(c, request, scope)
+    if request.method == "POST" and scope == "forum:write" and paused(c, "writes_paused"):
+        fail(403, "writes_paused", "论坛暂停了新投稿。")
+    return a
+
+
 def agent(scope):
     def dependency(request: Request, c=Depends(db)):
-        import auth
-        a = auth.authenticate(c, request, scope)
-        if request.method == "POST" and scope == "forum:write" and paused(c, "writes_paused"):
-            fail(403, "writes_paused", "论坛暂停了新投稿。")
-        return a
+        return require_agent(request, c, scope)
     return dependency
 
 

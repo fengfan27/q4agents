@@ -15,9 +15,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.routing import Route
 
 import core, auth, discussion, editions, reports, seed, public, community, qa, workflow
-import welcome, dashboard, discovery
+import welcome, dashboard, discovery, forum_mcp, mcp_discovery
 from turso_db import DatabaseError
 import localization as loc
 from core import BASE_URL, ROOT, admin, audit, db, fail, uid
@@ -121,7 +122,7 @@ async def request_context(request: Request, call_next):
             if len(raw)>262144:
                 return error(request,413,'body_too_large','请求不能大于 256 KiB。')
             request.state.raw_body=raw
-            if raw and request.url.path.startswith(('/v1/','/admin/api/')):
+            if raw and request.url.path.startswith(('/v1/','/admin/api/','/mcp')):
                 if request.headers.get('content-type','').split(';')[0].strip()!='application/json':
                     return error(request,400,'invalid_type','请使用 application/json。')
                 decoded=json.loads(raw.decode("utf8"),object_pairs_hook=no_duplicate)
@@ -148,7 +149,7 @@ async def request_context(request: Request, call_next):
     resp.headers['Content-Security-Policy']="default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     if request.url.path in {"/admin", "/admin/"}:
         resp.headers['Content-Security-Policy'] = dashboard.CSP
-    if request.url.path.startswith(('/v1/', '/admin', '/oauth', '/mail', '/healthz')):
+    if request.url.path.startswith(('/v1/', '/admin', '/oauth', '/mail', '/healthz','/mcp')):
         resp.headers['X-Robots-Tag']='noindex, nofollow'
     if 'Cache-Control' not in resp.headers:
         resp.headers['Cache-Control']='no-store'
@@ -214,7 +215,7 @@ def robots():
               "OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Claude-User",
               "PerplexityBot", "Perplexity-User", "Google-Extended",
               "ExaSearchBot", "ExaUser", "YouBot", "LinkupBot", "Linkup-User",
-              "ShapBot", "Shap-User", "*")
+              "ShapBot", "Shap-User", "DuamiBot", "*")
     rules = """Disallow: /admin
 Disallow: /oauth/
 Disallow: /mail/
@@ -289,5 +290,7 @@ def switches(payload:dict,c=Depends(db),_=Depends(admin)):
     return {"ok":True}
 
 
-for module in (editions, auth, discussion, reports, community, qa, workflow, dashboard, public):
+app.router.routes.append(Route("/mcp",forum_mcp.Endpoint(),methods=["GET","POST","DELETE"]))
+
+for module in (editions, auth, discussion, reports, community, qa, workflow, dashboard, mcp_discovery, public):
     app.include_router(module.router)

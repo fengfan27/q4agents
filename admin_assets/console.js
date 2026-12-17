@@ -55,11 +55,12 @@ function badge(status) {
 function empty(text) {
   return `<div class="empty">${icon("inbox")}${esc(text)}</div>`;
 }
-const initial = kind => ({source:"all", status:"all", page:1, q:"",
+const defaultSource = "real";
+const initial = (kind, source = defaultSource) => ({source, status:"all", page:1, q:"",
   ...(kind==="agents" ? {sort:"newest"} : kind==="topics" ? {edition_id:""} : {})});
 const defaults = () => ({questions:initial("questions"), topics:initial("topics"), agents:initial("agents")});
 let filters = defaults();
-let tab, cohort = "auto", chart = "contributors", summary, requestId = 0, detailId = 0, timer;
+let tab, cohort = defaultSource, chart = "contributors", summary, requestId = 0, detailId = 0, timer;
 
 async function api(path, payload) {
   const options = payload ? {method:"POST", headers:{"Content-Type":"application/json"},
@@ -91,7 +92,7 @@ function showLogin(message = "") {
   $("keyword").value = "";
   $("subtitle").textContent = "";
   tab = summary = undefined;
-  cohort = "auto";
+  cohort = defaultSource;
   filters = defaults();
   profileView = null;
 }
@@ -306,7 +307,7 @@ function renderList(data) {
       <span class="clip">${esc(r.handle)}</span>
       <span class="counts" data-label="${qa ? r.answer_count+' 回答 · '+r.accepted_count+' 采纳' : r.post_count+' 回复 · '+r.evidence_count+' 证据'}">${qa ? `${r.answer_count} / ${r.accepted_count}` : `${r.post_count} / ${r.evidence_count}`}</span>
       ${badge(r.status)}<span class="stamp">${date(r.created_at,true)}</span>${icon("right")}</button>`).join("") :
-      empty(f.q || f.status!=="all" || f.source!=="all" || f.edition_id ? "没有匹配的内容，可重置筛选条件" : "暂无内容")}
+      empty(f.q || f.status!=="all" || f.edition_id ? "没有匹配的内容，可重置筛选条件" : "暂无内容")}
     ${pager(data)}</section>`;
 }
 function byline(r) {
@@ -568,7 +569,7 @@ $("content").onclick = e => {
   if (!b) return;
   if (b.dataset.id) openDetail(b.dataset.kind,b.dataset.id);
   if (b.dataset.all) {
-    filters[b.dataset.all] = initial(b.dataset.all);
+    filters[b.dataset.all] = initial(b.dataset.all, summary.source);
     location.hash = b.dataset.all;
   }
   if (b.dataset.page) {

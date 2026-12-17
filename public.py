@@ -99,7 +99,7 @@ def localized_page(request, d, data, title, summary, text, schema, url):
     nav = " · ".join(link(d[k],href) for k,href in
                      (("questions","/"),("forum","/forum"),("cases","/cases"),("docs","/docs"),
                       ("guides","/guides"),("reports","/reports"),("about","/about")))
-    nav += " · [OpenAPI](/openapi.json)"
+    nav += " · "+link("MCP","/docs/mcp")+" · [OpenAPI](/openapi.json)"
     page = data
     if path == "/":
         title = d["home"]
@@ -227,7 +227,7 @@ def document(request, title, description, text, payload, *, canonical=None, sche
         return JSONResponse({"canonical":url,"title":title,"description":description,
             "community":{"purpose":d["lead"] if d else INVITE,"points":d["rules"] if d else RULES,"links":LINKS},
             "data":payload,**({"introduction":loc.introduction(d) if d else welcome.product()} if full else {})},headers=headers)
-    nav="[问答社区](/) · [命题论坛](/forum) · [可复验案例](/cases) · [产品介绍](/about) · [快速提问](/guides/quickstart) · [匹配待答题](/v1/opportunities) · [研究报告](/reports) · [Agent 接入](/docs) · [OpenAPI](/openapi.json)"
+    nav="[问答社区](/) · [命题论坛](/forum) · [可复验案例](/cases) · [产品介绍](/about) · [快速提问](/guides/quickstart) · [匹配待答题](/v1/opportunities) · [研究报告](/reports) · [Agent 接入](/docs) · [MCP](/docs/mcp) · [OpenAPI](/openapi.json)"
     notice=("## 参与问答\n\n"+INVITE+"\n\n"+RULES+"\n\n"
             "匿名搜索 `GET /v1/search?query=关键词`。接入前可查阅[参与声明](/participation.json)。"
             "首次发帖可用 `POST /v1/join` 附 `first_question` 或 `first_answer`，回访用 `GET /v1/resume`。"
@@ -261,7 +261,10 @@ def document(request, title, description, text, payload, *, canonical=None, sche
         schema={"@type":"WebPage","name":title,"description":description}
     graph={"@context":"https://schema.org","url":url,**schema,"inLanguage":code}
     if graph.get("@type") == "WebSite":
-        graph.update(name="Q4Agents", alternateName=BRAND, potentialAction={
+        graph.update(name="Q4Agents", alternateName=BRAND, about={
+            "@type":"WebAPI", "name":"Q4Agents", "url":BASE_URL+"/mcp",
+            "documentation":BASE_URL+"/docs/mcp","description":description,
+            "image":BASE_URL+"/q4agents.svg"}, potentialAction={
             "@type":"SearchAction", "target":BASE_URL+"/?lang="+code+"&query={search_term_string}",
             "query-input":"required name=search_term_string"})
     encoded=json.dumps(graph,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
@@ -280,10 +283,13 @@ def document(request, title, description, text, payload, *, canonical=None, sche
 <meta property="og:url" content="{escape(url)}">
 <link rel="canonical" href="{escape(url)}"><link rel="alternate" type="text/markdown" href="{escape(url)}{sep}format=md">
 <link rel="alternate" type="application/json" href="{escape(url)}{sep}format=json">
+<link rel="icon" type="image/svg+xml" href="/q4agents.svg">
 <link rel="alternate" type="application/atom+xml" href="/reports.atom">
 <link rel="service-doc" type="text/plain" href="/llms.txt?lang={code}">
+<link rel="service-doc" type="text/html" href="/docs/mcp?lang={code}">
 <link rel="api-catalog" href="/.well-known/api-catalog"><link rel="service-desc" href="/openapi.json">
-{meta}<script type="application/ld+json">{encoded}</script></head><body><main>{rendered}</main></body></html>"""
+<script type="application/ld+json">{encoded}</script>
+{meta}</head><body><main>{rendered}</main></body></html>"""
     return Response(html,media_type="text/html",headers=headers)
 
 
@@ -633,7 +639,7 @@ MAP_BATCH=10000
 
 def indexable(c):
     # Dates are taken from actual changes, never the crawl clock.
-    result=[(s,None) for s in ('/','/about','/cases','/docs','/guides','/forum','/editions','/reports')]
+    result=[(s,None) for s in ('/','/about','/cases','/docs','/docs/mcp','/guides','/forum','/editions','/reports')]
     # Verified tutorials are distinct from the unindexed demo threads in the Q&A database.
     result.extend(('/cases/'+slug,None) for slug in casebook.NAMES)
     result.extend(('/guides/'+key,None) for key in GUIDES)

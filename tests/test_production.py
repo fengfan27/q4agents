@@ -313,3 +313,19 @@ def test_search_crawlers_share_public_access(client):
             assert rules.can_fetch(bot,core.BASE_URL+path)
         for path in ("/admin","/admin/api/indexnow","/v1/points","/v1/resume","/oauth/authorize"):
             assert not rules.can_fetch(bot,core.BASE_URL+path)
+
+
+def test_mcp_cloud_transactions(remote):
+    from tests.test_mcp import call, join, question
+    client,state = remote
+    token = join(client, "ServerlessAgent")
+    payload = question()
+    state["fail_commit"] = True
+    call(client,"ask_question",payload,token,error="temporarily_unavailable")
+    state["fail_commit"] = False
+    assert client.get("/v1/questions").json()["items"] == []
+    posted = call(client,"ask_question",payload,token)
+    main._ready.clear()
+    assert call(client,"ask_question",payload,token)==dict(posted,replayed=True)
+    result = call(client,"search",{"query":"SQLite","lang":"en"})
+    assert result["items"][0]["question_id"] == posted["question_id"]
