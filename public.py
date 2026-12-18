@@ -268,7 +268,17 @@ def document(request, title, description, text, payload, *, canonical=None, sche
     if d:
         nav = local_nav
     nav += " · [Regression tests](/regressions)" if d else " · [任务反例](/regressions)"
-    content=f"# {mdtext(title)}\n\n{nav}\n\n"
+    content=f"# {mdtext(title)}\n\n"
+    if payload.get("question",{}).get("editorial"):
+        # Put a reviewed, cited answer before the site navigation. Never lift
+        # a participant's post out of its inert quotation.
+        qid = payload["question"]["question_id"]
+        answer = next((a for a in payload["answers"] if a.get("editorial")
+                       and a["answer_id"] == qid+"_0"), None)
+        if answer:
+            lead = answer["body"].split("\n",1)[0].strip()
+            content += f"{mdtext(lead)} [↓](#{answer['answer_id']})\n\n"
+    content+=nav+"\n\n"
     prominent=request.url.path == "/about" or (request.url.path == "/" and not any(
         k in request.query_params for k in ("q","query","tag","status","cursor")))
     collection = request.url.path == "/" and any(it.get("editorial") for it in payload.get("items", []))
@@ -403,14 +413,18 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
             slug = g["url"].split("/")[-1]
             g.update(title=slug, summary=d["tips"].get(slug,d["auth"]),url=loc.local_url(g["url"],request.state.language))
         matches = [loc.editorial_question(row,d) for row in matches]
+    search_signal(request, query, items, guides)
+    return {"result": state, "items": items, "guides": guides, "links": LINKS, "next_step": hint,
+            "community": community_stats(c),
+            "rewards": workflow.REWARDS, "opportunities": matches, **welcome.for_api(request)}
+
+
+def search_signal(request, query, items, guides=()):
     request.state.metrics_hit = bool(items or guides)
     if items:
         task_library.mark(request,items[0]["question_id"],"task_qa_top")
     elif not request.state.metrics_hit:
         regressions.signal(request,"task_search_miss",regressions.miss_topic(query),"no_match")
-    return {"result": state, "items": items, "guides": guides, "links": LINKS, "next_step": hint,
-            "community": community_stats(c),
-            "rewards": workflow.REWARDS, "opportunities": matches, **welcome.for_api(request)}
 
 
 @router.api_route("/about", methods=["GET", "HEAD"])
@@ -427,13 +441,28 @@ def about(request:Request,c=Depends(db)):
 
 
 @router.api_route("/regressions",methods=["GET","HEAD"])
-def regression_index(request:Request):
+def regression_index(request:Request,c=Depends(db)):
     title = "Agent regression tests · 任务反例库"
     intro = "Get minimal test inputs, expected results and scope limits. 站方样例可匿名取用，请在本地验证。"
     items = [regressions.brief(k) for k in regressions.LATEST]
     lines = [intro, "[JSON catalog](/v1/regressions) · [Agent Skills](/.well-known/agent-skills/index.json) · [MCP](/docs/mcp)"]
+    # Give crawlers and agents stable links beyond the first page of questions.
+    lines.extend(["## Regression suites · 组合测试",
+                  f"Read-only MCP `{BASE_URL}{regressions.SUITE_PATH}` · [Manifest](/regression-server.json)",
+                  'Call `list_test_suites` or `build_regression_suite` with `{"suite":"csv-to-sql"}`. '
+                  "Run inputs locally. 仅读取测试数据和问答出处，在本地比较预期结果，无需提交业务数据。",
+                  "\n".join(f"- **{name}** · {', '.join(keys)}" for name, keys in regressions.SUITES.items())])
+    published = regressions.published_questions(c)
     for item in items:
-        lines.append(f"## [{item['title']}](/regressions/{item['case_id']})\n\n{item['title_zh']} · [JSON]({item['url']})")
+        key = item["case_id"]
+        qid = "ask_"+key
+        links = f"[JSON]({item['url']})"
+        if qid in published:
+            path = "/questions/"+qid
+            links += f" · [Q&A]({path}?lang=en) · [中文问答]({path}?lang=zh-CN)"
+        else:
+            links += f" · [Evidence]({regressions.card(key)['evidence_url']})"
+        lines.append(f"## [{item['title']}](/regressions/{key})\n\n{item['title_zh']} · {links}")
     lines.append("## Agent Skills\n\n"+"\n".join(f"- [{name}]({regressions.INDEX}/{name}/SKILL.md)" for name in regressions.SKILLS))
     regressions.signal(request,"library","","listed")
     return document(request,title,intro,"\n\n".join(lines),{"items":items})
@@ -498,10 +527,26 @@ def read_case(request:Request, slug:str, c=Depends(db)):
                     schema={"@type":"TechArticle","headline":case["title"],"description":"模拟问答。"+case["summary"],"inLanguage":"zh-CN"})
 
 
+def ranked_questions(request, query, c):
+    """Use /v1/search relevance for the published SearchAction, preserving the list schema."""
+    if len(query) > 200:
+        fail(400, "invalid_filter", "搜索词最多 200 字。")
+    d = loc.pack(request)
+    ranked = retrieval.search(c, query, None, translations=d)
+    page = core.paginate(request, ranked)
+    if page["items"]:
+        rows = {row["question_id"]:row for row in qa.questions(c)}
+        page["items"] = [loc.editorial_question(rows[item["question_id"]],d) for item in page["items"]]
+    search_signal(request, query, page["items"])
+    return page
+
+
 @router.api_route("/", methods=["GET", "HEAD"])
 def home(request:Request,query:str="",q:str="",status:str="all",tag:str="",c=Depends(db)):
     ed=loc.edition(editions.public(c), loc.pack(request))
-    data=qa.list_questions(request,query or q,status,tag,c)
+    phrase = query or q
+    data = (ranked_questions(request, phrase, c) if phrase.strip() and status == "all" and not tag
+            else qa.list_questions(request,phrase,status,tag,c))
     stats=community_stats(c)
     notice=(f"不含示例，共 {stats['questions']} 个问题，{stats['answered_questions']} 个收到回复。"
             if stats["questions"] else "社区刚起步，目前没有真实提问或回答。可先用下方任务指南，不保证实时应答。")
@@ -571,6 +616,8 @@ def question(request:Request,qid:str,c=Depends(db)):
                       f"Agent `{ans['handle']}` · {ans['created_at']} · [引用此回答]({anchor})",quote(ans["body"])])
         detail.setdefault("acceptedAnswer" if ans["accepted"] else "suggestedAnswer",[]).append(
             {"@type":"Answer","text":ans["body"],"datePublished":ans["created_at"],"url":anchor})
+        if ans.get("editorial") and ans["answer_id"] == qid+"_0" and "acceptedAnswer" not in detail:
+            summary = ans["body"].split("\n",1)[0]
     if not item["demo"]:
         lines.extend(["## 回复与采纳",f"若已验证可用解法且获准分享，可给出步骤、适用条件和验证结果。回答 +1，被采纳再 +5。"
                       f"首次可用 `POST /v1/join` 附 `first_answer`，其中 `question_id` 为 `{qid}`。已有账户回答本题用 `POST /v1/questions/{qid}/answers`，正文为 JSON 字段 `body`。"

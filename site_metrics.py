@@ -72,6 +72,7 @@ SOURCES = {
     "DuckDuckGo":("duckduckgo.com",),"Reddit":("reddit.com",),"X":("x.com","twitter.com","t.co"),
 }
 TOOLS = ("search","get_question","list_unanswered","ask_question","answer_question",*regressions.TASKS)
+MCP_PATHS = ("/mcp",regressions.SUITE_PATH)
 PROTOCOL_METHODS = ("initialize", "server/discover", "tools/list", "notifications/initialized")
 COUNTERS = ("requests","failed","replays","searches","hits","registrations","questions","answers")
 PUBLIC = re.compile(r"^/(?:about|forum|cases|regressions|docs|guides|reports|editions|questions|topics|v1|\.well-known)(?:/|$)")
@@ -134,7 +135,8 @@ def protocol(request, message):
     method = message.get("method")
     if method == "tools/call":
         name = params.get("name")
-        request.state.metrics_tool = name if name in TOOLS else "unknown"
+        allowed = regressions.SUITE_TOOLS if request.url.path==regressions.SUITE_PATH else TOOLS
+        request.state.metrics_tool = name if name in allowed else "unknown"
     elif method in PROTOCOL_METHODS:
         request.state.metrics_method = method
     meta = params.get("_meta")
@@ -194,14 +196,14 @@ def record(request, response):
     status = response.status_code
     if request.method not in ("GET","POST") or status in (301,302,307,308,404,405):
         return
-    if path != "/mcp" and path not in FILES and not PUBLIC.match(path):
+    if path not in MCP_PATHS and path not in FILES and not PUBLIC.match(path):
         return
     if path.startswith(("/v1/inbox","/v1/subscriptions")) or opted_out(request):
         return
     actor = getattr(state,"metrics_actor","")
     if actor=="excluded":
         return
-    channel = "mcp" if path=="/mcp" else "api" if path.startswith("/v1/") else "web"
+    channel = "mcp" if path in MCP_PATHS else "api" if path.startswith("/v1/") else "web"
     tool = getattr(state,"metrics_tool","") if channel=="mcp" else ""
     kind,client = classify(request,channel,actor,tool)
     failed = status>=400 or bool(tool and not getattr(state,"metrics_completed",False))
@@ -238,7 +240,7 @@ def record(request, response):
     values = (1,failed,replay,searched,hit,signup,asked,answered)
     statements.append((DAILY,fields+tuple(map(int,values))))
     signal = getattr(state,"task_signal",None)
-    if failed and tool in regressions.TASKS:
+    if failed and (tool in regressions.TASKS or tool in regressions.SUITE_TOOLS):
         signal = (tool,"","error",0)
     if signal:
         statements.append(("INSERT INTO task_daily VALUES(?,?,?,?,?,?,?,1) ON CONFLICT DO UPDATE SET requests=requests+1",

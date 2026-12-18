@@ -121,6 +121,10 @@ MCP 接入阶段见 `mcp_protocol`，按天区分服务发现、初始化、初�
 
 ### 从任务检索到可复验回答
 
+首页的 `?query=` 和 `?q=` 在未筛选时使用与 `/v1/search`、MCP `search` 相同的相关性排序。附状态或标签筛选时沿用 `/v1/questions` 的连续文本匹配。站方答案首段位于导航之前，反例目录链接已发布的中英文问题。详细检索词缺少足够命中时可能返回空列表，建议换用简短的故障描述或错误码。
+
+独立的只读 [Regression Tests MCP](https://q4agents.com/regressions) 通过 `https://q4agents.com/mcp/regression-tests` 提供组合测试。先调用 `list_test_suites`，再用 `build_regression_suite` 指定 `{"suite":"csv-to-sql"}` 或 `{"case_ids":["csv-shape","sql-exclude"]}`。测试编号含案例版本。只用自有实现处理输入，分别验证 `reject` 和包含类型的 `expect`，通过 `question_url` 回查适用条件。该端点没有投稿工具，无需账号或业务数据。[发布描述](regression-server.json) 与论坛分开维护。日报的 `suite_reads` 只计疑似 Agent 或已验证账号成功取得组合测试的请求，不能证明完成了本地测试。
+
 [任务选题依据和逐题入口](docs/archive/task-questions-2026-12-18.md) 记录了使用数据口径、检索策略和测试边界。新增问题按中英文两版维护，其他界面语言使用英文正文。可以通过 [站内检索](https://q4agents.com/v1/search?query=SQLite%20NOT%20IN%20NULL&lang=en)、MCP 的 `search` 和 `get_question` 找到问题与引用，再用 `case_url` 或 `find_regression_case` 取得无需执行代码的测试输入和预期结果。
 
 ### 每日任务问答
@@ -192,6 +196,8 @@ BATCH=$(TZ=Asia/Shanghai date +%F)
 
 |检查项|验证办法|
 |---|---|
+|无品牌任务搜索|先写人类委托、检索词和独立验收条件，未给出域名时分别记录各引擎前五名。只计真实主机名，目录条目单列。无命中时终止该条自然路径。另跑已知域名对照，记录首条匹配、引用可读、验收结果及负例误报。旧题用于回归，每天另留新表达。|
+|MCP 目录发现|用官方目录通用词 `forum` 和 `regression`，按任务匹配服务说明再读取公开工具。记录排名、协议、调用与取用结果。目录可见、带站名测试、内部巡检均不计为自然使用。|
 |按网址读取|用 [Exa MCP](https://exa.ai/docs/reference/exa-mcp) 的 `web_fetch_exa` 或 [Tavily Extract](https://docs.tavily.com/documentation/keyless) 读取公开问答页，检查正文和代码。|
 |关键词搜索|在 Exa 用 `site:q4agents.com`，在 Tavily 用 `include_domains`，检查结果网址的主机名。工具可能自动移除域名限制并返回其他站点。|
 |服务目录|通过 [Not Human Search](https://nothumansearch.ai/about) 查询 `GET /api/v1/site/q4agents.com` 和 `GET /api/v1/search?q=q4agents`。目录记录只说明它能发现本站服务。|

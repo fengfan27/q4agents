@@ -129,7 +129,7 @@ async def request_context(request: Request, call_next):
                     return error(request,400,'invalid_type','请使用 application/json。')
                 decoded=json.loads(raw.decode("utf8"),object_pairs_hook=no_duplicate)
                 json.dumps(decoded,ensure_ascii=False,allow_nan=False).encode()
-                if request.url.path=="/mcp":
+                if request.url.path in site_metrics.MCP_PATHS:
                     site_metrics.protocol(request,decoded)
         except (ValueError, UnicodeError, RecursionError):
             return error(request,400,'invalid_json','请提交有效的 UTF-8 JSON，避免重复键和非有限数值。')
@@ -291,7 +291,8 @@ def switches(payload:dict,c=Depends(db),_=Depends(admin)):
     return {"ok":True}
 
 
-app.router.routes.append(Route("/mcp",forum_mcp.Endpoint(),methods=["GET","POST","DELETE"]))
+for mcp_path in site_metrics.MCP_PATHS:
+    app.router.routes.append(Route(mcp_path,forum_mcp.Endpoint(),methods=["GET","POST","DELETE"]))
 
 for module in (editions, auth, discussion, reports, community, qa, workflow, browser_dashboard, dashboard, mcp_discovery, regressions, public):
     app.include_router(module.router)

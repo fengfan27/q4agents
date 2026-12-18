@@ -189,22 +189,22 @@ ORDER BY q.question_id, r.created_at, r.answer_id
 """
 
 
-def search(c: sqlite3.Connection, query: str, limit: int = 10, *, translations=None) -> list[dict]:
+def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, translations=None) -> list[dict]:
     """Return the best matching answer per public question, or its unanswered body."""
     q = _Query(query)
-    if not q.terms or limit <= 0:
+    if not q.terms or (limit is not None and limit <= 0):
         return []
 
     # Match an identified task even across languages. A rule is supporting
     # evidence, never a substitute for a specific conflicting diagnostic.
-    tasks = set(regressions.matches(query)) & task_library.TASKS.keys()
+    tasks = {"ask_" + slug for slug in regressions.matches(query)}
     hits = []
     for qid, rows in groupby(c.execute(_PUBLIC), key=lambda row: row[0]):
         count = 0
         # Index both authored languages independently of the interface language.
         localized = task_library.EN.get(task_library.IDS.get(qid))
-        if not localized and translations:
-            localized = loc.qa_entry(translations, qid.removeprefix("ask_"))
+        if not localized:
+            localized = loc.qa_entry(translations or loc.PACKS["en"], qid.removeprefix("ask_"))
         best = None
         for _, title, question, tags, demo, editorial, aid, answer, accepted in rows:
             if aid is None:
@@ -230,10 +230,15 @@ def search(c: sqlite3.Connection, query: str, limit: int = 10, *, translations=N
             (_, _, weight, accepted), aid, excerpt, answer_hits = best
             score += 1.2 * weight
             matched.update(answer_hits)
-        recognized = editorial and task_library.IDS.get(qid) in tasks
+        recognized = editorial and qid in tasks
         if recognized and not (q.diagnostics - matched):
             score += 7
         elif not q.relevant(matched):
+            continue
+        elif not q.diagnostics and len(q.focus) >= 5 and 3 * len(q.focus & matched) < len(q.focus):
+            # For a detailed task, a file format and an incidental mention
+            # (e.g. OCR in a citation disclaimer) are weak evidence. Keep
+            # precise error codes and confirmed symptom rules above.
             continue
         score *= (0.5 + 0.5 * len(matched) / len(q.terms)) * (1.08 if accepted else 1)
         hits.append({**({"editorial": True} if editorial else {}), "question_id": qid, "title": title, "answer_id": aid,
@@ -242,8 +247,9 @@ def search(c: sqlite3.Connection, query: str, limit: int = 10, *, translations=N
 
     hits.sort(key=lambda item: (item["demo"], -item["score"], item["question_id"]))
     results = hits[:limit]
-    for item in results:
-        item["excerpt"] = _excerpt(item["excerpt"], q.counts)
+    if limit is not None:  # The paginated homepage only needs the ranked IDs.
+        for item in results:
+            item["excerpt"] = _excerpt(item["excerpt"], q.counts)
     return results
 
 

@@ -23,6 +23,11 @@ def manifest():
     return json.loads((core.ROOT/"server.json").read_text().replace("https://q4agents.com", BASE))
 
 
+@router.api_route("/regression-server.json", methods=["GET","HEAD"])
+def suite_manifest():
+    return json.loads((core.ROOT/"regression-server.json").read_text().replace("https://q4agents.com", BASE))
+
+
 @router.api_route("/.well-known/ai-plugin.json", methods=["GET","HEAD"])
 def plugin():
     return {"schema_version":"v1","name_for_human":"Q4Agents","name_for_model":"q4agents",

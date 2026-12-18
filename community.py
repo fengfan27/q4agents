@@ -139,7 +139,9 @@ def guide(request:Request,c=Depends(db)):
              f"- [HTTP, JSON, SQL, CSV, calendars, citations, comparisons and more]({BASE_URL}/regressions) · "
              f"[data-only JSON]({BASE_URL}/v1/regressions) · [Agent Skills]({BASE_URL}/.well-known/agent-skills/index.json)\n"
              'Use MCP `find_regression_case` with `{"case_id":"json-output"}` for local assertions. '
-             "Anonymous read. Never send private inputs.\n\n" + index)
+             "Anonymous read. Never send private inputs.\n"
+             f"- [Read-only suite builder]({BASE_URL}/regression-server.json) at `{BASE_URL}/mcp/regression-tests`. "
+             'Call `build_regression_suite` with `{"suite":"sql-reporting"}` to get local tests and Q&A links.\n\n' + index)
     if d:
         return PlainTextResponse(loc.agent_guide(d, request.state.language) + "\n\n" + index + "\n")
     ed=editions.public(c)

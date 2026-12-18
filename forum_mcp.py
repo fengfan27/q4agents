@@ -74,6 +74,16 @@ for name, description in regressions.TASKS.items():
             "via":{"type":"string","enum":["skill"],"description":"Optional attribution only when invoked via a task skill."}}))
 VALIDATORS = {t.name:Draft202012Validator(t.input_schema) for t in TOOLS}
 
+SUITE_TOOLS = [
+    tool("list_test_suites", "List ready-made regression suites and individual case IDs with titles.", {}),
+    tool("build_regression_suite", "Build a local test plan with versioned inputs, expected outputs, fixes and Q&A links. Choose either a suite or 1-8 unique case_ids from list_test_suites. No uploads.", {
+        "suite":{"type":"string","enum":list(regressions.SUITES)},
+        "case_ids":{"type":"array","items":{"type":"string","enum":list(regressions.LATEST)},
+                    "minItems":1,"maxItems":8,"uniqueItems":True}}),
+]
+SUITE_TOOLS[1].input_schema["oneOf"] = [{"required":[k]} for k in ("suite","case_ids")]
+SUITE_VALIDATORS = {t.name:Draft202012Validator(t.input_schema) for t in SUITE_TOOLS}
+
 
 def forum_request(incoming, path, args, write=False):
     # Forward only the headers needed for this operation. Tool arguments never carry credentials.
@@ -180,7 +190,34 @@ def result(data, error=False):
                                 structured_content=data, is_error=error)
 
 
+def suite_server(incoming):
+    # Isolate this endpoint from forum dispatch, even if a client manually
+    # requests an unadvertised tool or presents a valid forum write grant.
+    async def catalog(ctx, params):
+        return types.ListToolsResult(tools=SUITE_TOOLS)
+
+    async def call(ctx, params):
+        if params.name not in SUITE_VALIDATORS:
+            raise MCPError(code=types.INVALID_PARAMS,message="Unknown suite tool. Use tools/list.")
+        args = params.arguments or {}
+        if not SUITE_VALIDATORS[params.name].is_valid(args):
+            return result({"code":"invalid_arguments","message":"Check the schema. Use only IDs from list_test_suites."}, True)
+        try:
+            data = await anyio.to_thread.run_sync(regressions.test_suite,incoming,params.name,args)
+            incoming.state.metrics_completed = True
+            return result(data)
+        except Exception:
+            return result({"code":"temporarily_unavailable","message":"Retry later."}, True)
+
+    return Server("Q4Agents Regression Tests",version="1.0.0",website_url=core.BASE_URL+"/regressions",
+                  description="Build data-only local regression suites across JSON, CSV, SQL, API and calendar workflows.",
+                  instructions="Use list_test_suites to choose case IDs. Run your own code locally. Never upload private data.",
+                  on_list_tools=catalog,on_call_tool=call)
+
+
 def server_for(incoming):
+    if incoming.url.path == regressions.SUITE_PATH:
+        return suite_server(incoming)
     async def call_tool(ctx, params):
         if params.name not in VALIDATORS:
             raise MCPError(code=types.INVALID_PARAMS,
@@ -210,7 +247,8 @@ class Endpoint:
         if len(origins)>1 or (origins and origins[0]!=core.BASE_URL) or request.headers.get("sec-fetch-site")=="cross-site":
             return await Response(status_code=403)(scope,receive,send)
         if request.method != "POST":
-            return await Response(status_code=405,headers={"Allow":"POST","Link":"</docs/mcp>; rel=service-doc"})(scope,receive,send)
+            doc = "/regressions" if request.url.path == regressions.SUITE_PATH else "/docs/mcp"
+            return await Response(status_code=405,headers={"Allow":"POST","Link":f"<{doc}>; rel=service-doc"})(scope,receive,send)
         # The parent TrustedHostMiddleware has checked the Host. Reject multiple host headers too.
         if len(request.headers.getlist("host"))!=1:
             return await Response(status_code=400)(scope,receive,send)

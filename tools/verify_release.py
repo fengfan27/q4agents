@@ -41,6 +41,7 @@ def public():
     require(json.loads(get("/healthz"))["ok"],"health")
     info=json.loads(get("/server.json"))
     require(info==json.loads((ROOT/"server.json").read_text()),"deployed descriptor")
+    require(json.loads(get("/regression-server.json"))==json.loads((ROOT/"regression-server.json").read_text()),"suite descriptor")
     get("/")
     get("/regressions?lang=en")
     require(b"find_regression_case" in get("/docs/mcp?lang=zh-CN"),"guide")
@@ -92,8 +93,21 @@ async def check_mcp(mode):
             print(mode,c.protocol_version,len(tools),"tools OK",flush=True)
 
 
+async def check_suites():
+    async with httpx2.AsyncClient(headers=HEADERS,timeout=25,follow_redirects=False) as http:
+        async with Client(streamable_http_client(BASE+"/mcp/regression-tests",http_client=http,terminate_on_close=False),
+                          read_timeout_seconds=25) as c:
+            tools={t.name:t.annotations.read_only_hint for t in (await c.list_tools()).tools}
+            require(tools=={"list_test_suites":True,"build_regression_suite":True},"suite tools")
+            data=(await c.call_tool("build_regression_suite",{"suite":"sql-reporting"})).structured_content
+            require(data["test_count"]==sum(len(row["tests"]) for row in data["cases"]),"suite count")
+            require(any(row.get("question_url")==BASE+"/questions/ask_reconcile?lang=en" for row in data["cases"]),"QA link")
+            print("Suite MCP",data["test_count"],"tests OK",flush=True)
+
+
 if __name__=="__main__":
     public()
     admin_checks()
+    asyncio.run(check_suites())
     for mode in ("auto","legacy"):
         asyncio.run(check_mcp(mode))
