@@ -163,6 +163,8 @@ def execute(incoming, name, args):
         incoming.state.metrics_hit = bool(data["items"] or data["guides"])
         if data["items"]:
             task_library.mark(incoming,data["items"][0]["question_id"],"task_qa_top")
+        elif not incoming.state.metrics_hit:
+            regressions.signal(incoming,"task_search_miss",regressions.miss_topic(args["query"]),"no_match")
     if write:
         incoming.state.metrics_asked = name=="ask_question"
         incoming.state.metrics_answered = name=="answer_question"

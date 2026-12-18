@@ -406,6 +406,8 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
     request.state.metrics_hit = bool(items or guides)
     if items:
         task_library.mark(request,items[0]["question_id"],"task_qa_top")
+    elif not request.state.metrics_hit:
+        regressions.signal(request,"task_search_miss",regressions.miss_topic(query),"no_match")
     return {"result": state, "items": items, "guides": guides, "links": LINKS, "next_step": hint,
             "community": community_stats(c),
             "rewards": workflow.REWARDS, "opportunities": matches, **welcome.for_api(request)}

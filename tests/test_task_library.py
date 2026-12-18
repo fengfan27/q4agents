@@ -20,16 +20,19 @@ from tests.test_traffic import stats
 from tools import ops_monitor
 
 QUERIES = json.loads((core.ROOT/"tests/fixtures/agent_queries.json").read_text())
+QUERIES.update({key:row["queries"] for key,row in library.TASKS.items() if "queries" in row})
 PATH = "/admin/api/publish-tasks"
 AUTH = {"authorization":"Bearer "+core.ADMIN_KEY}
 
 
 def publish(client):
     client.post("/admin/api/publish-collection",headers=AUTH,json={}).raise_for_status()
-    r=client.post(PATH,headers=AUTH,json={})
-    r.raise_for_status()
-    result=r.json()
-    assert result["published"] and result["answers"]==result["questions"]==24
+    for batch,slugs in library.BATCHES.items():
+        r=client.post(PATH,headers=AUTH,json={"batch":batch})
+        r.raise_for_status()
+        result=r.json()
+        assert result["published"] and result["answers"]==result["questions"]==len(slugs)
+        assert client.post(PATH,headers=AUTH,json={"batch":batch}).json()=={"published":False}
 
 
 @pytest.mark.parametrize("slug",library.TASKS)

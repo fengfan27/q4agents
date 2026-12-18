@@ -267,8 +267,10 @@ def publish_collection(c=Depends(db), _=Depends(admin)):
 
 
 @app.post("/admin/api/publish-tasks")
-def publish_tasks(_=Depends(admin),c=Depends(db)):
-    return seed.publish_tasks(c)
+def publish_tasks(payload:dict,_=Depends(admin),c=Depends(db)):
+    if payload.keys()-{"batch"} or ("batch" in payload and not isinstance(payload["batch"],str)):
+        fail(422,"bad_batch","只接受已部署的批次日期。")
+    return seed.publish_tasks(c,**payload)
 
 
 SWITCHES = ("writes_paused","reports_paused","delivery_paused")

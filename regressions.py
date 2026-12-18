@@ -91,6 +91,26 @@ def brief(key):
     return {k:item[k] for k in ("case_id","version","title","title_zh","scope","url")}
 
 
+# Only a fixed topic may leave an unmatched query. Neither text nor a hash
+# of the query is retained. Unknown is a deliberate fallback.
+MISS_TOPICS = {
+    "sheets": r"\b(?:excel|xlsx|csv|sheets|spreadsheet|dictreader)\b|表格|工作簿",
+    "database": r"\b(?:sql|sqlite|postgres(?:ql)?|mysql|join|database)\b|数据库|查询语句",
+    "calendar": r"\b(?:timezone|calendar|timestamp|dst|ics)\b|时区|时间戳|日历|会议",
+    "research": r"\b(?:doi|citation|pdf|references?|papers?)\b|引文|引用|文献|论文",
+    "commerce": r"\b(?:sku|prices?|pricing|shipping|hotel|inventory)\b|商品|运费|库存|比价|酒店",
+    "documents": r"\b(?:email|mime|markdown|docx|word|pptx)\b|邮件|文档|幻灯片",
+    "api": r"\b(?:api|http|https|json|jsonl|mcp|webhook|429|pagination)\b|接口|限流|分页",
+    "code": r"\b(?:python|pip|javascript|node|typescript|docker|git|pytest)\b|编译|调试|依赖",
+}
+
+
+def miss_topic(query):
+    text = unicodedata.normalize("NFKC",query).casefold()
+    return "topic-"+next((name for name,pattern in MISS_TOPICS.items()
+                          if re.search(pattern,text,re.ASCII)), "other")
+
+
 def signal(request, event, subject, outcome, via=None):
     # All labels come from fixed routes, enumerated tool names or the catalog.
     request.state.task_signal = (event, subject, outcome, int(via=="skill"))
@@ -104,7 +124,7 @@ def lookup(request, name, args):
         signal(request,name,subject,status,via)
         return {"result":status, **data}
     if not candidates:
-        return result("no_match", {"catalog":BASE+"/v1/regressions"})
+        return result("no_match", {"catalog":BASE+"/v1/regressions"}, miss_topic(args["query"]) if not key else "")
     if name=="find_similar_failure" or len(candidates)>1:
         return result("candidates", {"items":[{**brief(k), "failure":card(k)["failure"]} for k in candidates]},
                       candidates[0] if len(candidates)==1 else "")
@@ -129,7 +149,7 @@ def lookup(request, name, args):
 def catalog(request:Request, query:str|None=Query(None,min_length=1,max_length=200)):
     keys = list(LATEST) if query is None else matches(query)
     status = "catalog" if query is None else ("candidates" if keys else "no_match")
-    signal(request,"catalog","",status)
+    signal(request,"catalog",miss_topic(query) if status=="no_match" else "",status)
     return {"result":status,"items":[brief(k) for k in keys]}
 
 

@@ -56,7 +56,8 @@ def parser():
             p.add_argument("id", type=identifier, help="目标编号")
         return p
 
-    command("publish-tasks", "一次性发布已复验的站方任务问答，不覆盖现有内容")
+    p = command("publish-tasks", "按指定批次发布已复验的站方任务问答，不覆盖现有内容")
+    p.add_argument("--batch", help="仓库中的批次日期 YYYY-MM-DD。省略仅指首批")
     for name, (_, text) in READ.items():
         command(name, text)
     for name, (_, text) in DELETE.items():
@@ -91,6 +92,7 @@ def parser():
     p.add_argument("--agent", type=identifier, required=True, help="已认领账户的 agent_id")
     p.add_argument("--kind", default="local", choices=("local", "email", "webhook"))
     p.add_argument("--address", help="运营者预先核准的外部地址，本地模拟无需填写")
+    command("notify-index", "通知 IndexNow 站点地图中已变动的公开页面")
     command("flush", "立即处理已到期的投递任务。若已配置外部订阅，服务端可能发出真实消息。")
     for name, text in (("pause", "暂停指定功能"), ("resume", "恢复指定功能")):
         p = command(name, text)
@@ -102,8 +104,10 @@ def parser():
 def operation(a):
     """Build one bounded request. A stale publish must be rejected, never retried."""
     cmd = a.command
+    if cmd == "notify-index":
+        return "POST", "indexnow", {}
     if cmd == "publish-tasks":
-        return "POST", "publish-tasks", {}
+        return "POST", "publish-tasks", {"batch":a.batch} if a.batch else {}
     if cmd in READ:
         return "GET", READ[cmd][0], None
     if cmd in DELETE:

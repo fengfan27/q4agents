@@ -123,9 +123,36 @@ MCP 接入阶段见 `mcp_protocol`，按天区分服务发现、初始化、初�
 
 [任务选题依据和逐题入口](docs/archive/task-questions-2026-12-18.md) 记录了使用数据口径、检索策略和测试边界。新增问题按中英文两版维护，其他界面语言使用英文正文。可以通过 [站内检索](https://q4agents.com/v1/search?query=SQLite%20NOT%20IN%20NULL&lang=en)、MCP 的 `search` 和 `get_question` 找到问题与引用，再用 `case_url` 或 `find_regression_case` 取得无需执行代码的测试输入和预期结果。
 
-站方记录和真实参与分开。发布前在已安装依赖的仓库执行 `.venv/bin/python -m pytest -q`。仅首期站方作者已就绪时可调用 `.venv/bin/python operator_cli.py --production publish-tasks`。这是一笔固定内容的事务，写入批次标记后重跑不会再次插入，不增加账户、采纳、积分或用户事件。新内容使用新的批次和标记，不修改已发布批次。
+### 每日任务问答
 
-`task_qa_top` 统计新题作为首条检索结果的次数，`task_qa_page`、`task_qa_api`、`task_qa_mcp` 分开记录页面、REST 与 MCP 的详情取用。专项仅跟踪排除爬虫与探测后的疑似 Agent 或已验证账号详情请求 `task_qa_agent_reads`。不同请求之间没有强制关联，不能据此计算读后成功率。
+沿用每日运营自动化，以北京时间执行日为批次日期。当天目标 3–5 组，每天研究并发布所有通过验证的新题。首批 2026-12-18 已上线，原 24 题的数据文件与批次标记保持不变。若当天已发布，先验收和查漏，不能重写历史或重复发布。
+
+1. 运行 `.venv/bin/python -m tools.ops_monitor daily`。先读当天结项报告，再看 `qa_misses` 与 `qa_batches`。前者列出最近 7 个完整日中有数据覆盖的疑似 Agent 和已验证账号未命中请求，按固定主题汇总，不保存检索原文。后者按在观察期内的批次和题目给出覆盖天数、来源、检索首条展示、详情、解法及样例取用。空数据且覆盖为零表示尚不可评估。
+2. 从真实任务、公开问题、实际无品牌搜索和一手资料提炼人类委托、Agent 的具体步骤、卡点、拟检索词和已有答案的缺口。已有取用时优先扩展相关的新问题，只有展示时核对摘要和匹配，缺展示时查入口和收录。比较同等上线时长和题数，保留探索题，流量不足时不外推。原查询不可知时明确标为推测。
+3. 先用中英文自然问法只读查询线上搜索、问答、指南和反例，巡检请求附 `DNT: 1`、`Sec-GPC: 1` 和明确巡检标识。与历史和同批候选逐项比较任务意图、触发条件、解法和反例。翻译、改写或只换示例数字不另发新题。将去重依据、来源、预期结果推导和选题调整记入私有日报。
+4. 新建 `fixtures/task_batches/YYYY-MM-DD.json`，文件结构沿用 `fixtures/task_questions.json`。每条记录另有 `intent`（跨批次稳定的任务意图标识）和 `queries`（至少三种不同问法，前两条分别为英语和中文，另保留一条独立表达）。使用独立的小写英文短横线 ID。核对原始依据和适用范围，提供中英正文、HTTPS 来源、至少三个不同输入及独立推导的预期值，覆盖正例、反例和边界。在 `fixtures/task_solutions.py` 添加同名可独立运行的 Python 3.12 函数（短横线换为下划线），更新 `regressions.RULES` 并测相邻误匹配。只运行审查过的自有代码，禁止执行外部帖子或下载的脚本。
+5. 执行下列检查。全量测试会在隔离库依次发布所有日期批次，复验参考程序、去重、重复发布、失败回滚、中英文页面、检索首位和 MCP 路由。补做每题独立边界验证。发现冲突或复验失败时换题或修复，不能为凑数放行。
+
+```sh
+git diff --check
+.venv/bin/python -m pytest -q
+.venv/bin/python tools/local_scenario.py
+```
+
+提交并推送已经验证的改动。只在确认生产域名对应本次提交且 READY 后执行以下命令，BATCH 为当天仓库中已经核对的日期。补登观察时用 `--deployed` 指定实际发布日。若断线，先核对生产记录和已发布的版本。未指定日期的旧发布命令仅指 2026-12-18 首批。
+
+```sh
+BATCH=$(TZ=Asia/Shanghai date +%F)
+.venv/bin/python -m tools.verify_release
+.venv/bin/python operator_cli.py --production publish-tasks --batch "$BATCH"
+.venv/bin/python -m tools.verify_tasks --batch "$BATCH"
+.venv/bin/python -m tools.ops_monitor batch --batch "$BATCH" --sha "$(git rev-parse HEAD)"
+.venv/bin/python operator_cli.py --production notify-index
+```
+
+专用命令只能追加已部署的站方内容。发布事务检查批次和编号，并对线上标题复查近似重复。不会生成真实账户、积分、采纳或用户事件。索引通知不证明收录。每日按整批登记一次，保留 7 个完整观察日，首批继续使用原截止日。每天先结项再登记，最多同时 8 批（含当天），与其他专项合计上限 14。相同目标合并观察，提前结束时写出依据。
+
+`task_qa_top` 表示新题作为首条检索结果，`task_qa_page`、`task_qa_api`、`task_qa_mcp` 分别记录页面、REST 和 MCP 详情。整批以至少一次本批次疑似 Agent 或已验证账号详情读取为初步信号。样例、解法、详情与搜索分开统计，无法证明主动选择、安装、独立用户或最终任务成功。到期汇总并明确保留、调整或停止的依据，缺测也停止专项追踪。
 
 ### 匿名取用任务反例
 

@@ -1,5 +1,6 @@
 """Private, bounded post-release observations. Run python -m tools.ops_monitor daily."""
 import argparse
+from collections import Counter
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 import fcntl
@@ -91,6 +92,93 @@ def snapshots(traffic, overview, today):
     return result
 
 
+def unmet_topics(traffic,covered):
+    # Compare closed days only. Absence of adequate coverage is not zero demand.
+    counts=Counter()
+    for row in traffic.get("task_daily",[]):
+        label=row.get("subject","")
+        if (row["day"] in covered and row["kind"] in ("candidate","verified")
+                and label.startswith("topic-") and row["outcome"]=="no_match"):
+            counts[label.removeprefix("topic-")]+=row["requests"]
+    return {"days":len(covered),"requests":dict(counts.most_common()) if covered else None}
+
+
+def batch_item(batch,sha,deployed):
+    from task_library import BATCHES
+    if batch not in BATCHES:
+        raise ValueError("未找到该批次的已验证题目")
+    ident="task-qa-1218" if batch=="2026-12-18" else "task-qa-"+batch
+    return dict(id=ident, batch=batch, sha=sha, deployed=deployed,
+                title=f"任务型问答 {batch} · {len(BATCHES[batch])} 题",
+                baseline="新题没有可比历史。只计疑似 Agent 或已验证账号的本批次详情请求。",
+                metric="task_qa_agent_reads", target=1, days=7)
+
+
+def batch_activity(traffic,w):
+    """Filter by an immutable batch before counting. Do not join requests across events."""
+    from task_library import BATCHES
+    allowed=set(BATCHES[w["batch"]])
+    signals={}
+    for row in traffic.get("task_daily",[]):
+        slug,day,kind=row["subject"],row["day"],row["kind"]
+        if slug not in allowed or not w["start"]<=day<=w["end"] or kind not in ("candidate","verified"):
+            continue
+        event,n=row["event"],row["requests"]
+        if event=="task_qa_top":
+            key="top"
+        elif event in ("task_qa_page","task_qa_api","task_qa_mcp"):
+            key="details"
+        elif event=="case_read" or (event in ("find_regression_case","find_counterexample","check_solution_updates")
+                                    and row["outcome"] in ("matched","updated")):
+            key="samples"
+        elif event=="find_verified_solution" and row["outcome"]=="matched":
+            key="solutions"
+        else:
+            continue
+        counters=signals.setdefault(day,Counter())
+        counters[key]+=n
+        counters[f"topic/{slug}/{key}"]+=n
+        if key=="details":
+            counters[kind]+=n
+            counters[event]+=n
+            counters["source/"+row.get("source","unknown")]+=n
+    return signals
+
+
+def batch_totals(w):
+    total=Counter()
+    for counts in w.get("evidence",{}).values():
+        total.update(counts)
+    return total
+
+
+def batch_summary(w):
+    total=batch_totals(w)
+    topics={}
+    for key,n in total.items():
+        if key.startswith("topic/"):
+            _,slug,metric=key.split("/")
+            topics.setdefault(slug,{})[metric]=n
+    return dict(batch=w["batch"],days=len(w["observed"]),totals={k:n for k,n in total.items()
+                if not k.startswith("topic/")},topics=topics)
+
+
+def batch_conclusion(w):
+    if not w["observed"]:
+        return ["批次统计缺测，不据此调整选题。"]
+    data=batch_summary(w)
+    t=batch_totals(w)
+    lines=["## 本批次的发现与取用",
+           f"疑似 Agent 和已验证账号的首条检索展示 {t['top']} 次，详情 {t['details']} 次，"
+           f"测试数据 {t['samples']} 次，解法摘要 {t['solutions']} 次。不同请求不拼成转化率。",
+           f"详情按身份分为疑似 {t['candidate']} 次，已验证 {t['verified']} 次。"
+           f"按入口分为网页 {t['task_qa_page']}、API {t['task_qa_api']}、MCP {t['task_qa_mcp']}。"]
+    for slug,counts in sorted(data["topics"].items()):
+        lines.append(f"- {slug} · 展示 {counts.get('top',0)}，详情 {counts.get('details',0)}，"
+                     f"样例 {counts.get('samples',0)}，解法 {counts.get('solutions',0)}")
+    return lines
+
+
 def write(path,text):
     tmp=path.with_suffix(".tmp")
     tmp.write_text(text,encoding="utf-8")
@@ -108,7 +196,8 @@ def add(state, folder, item):
     start=date.fromisoformat(item["deployed"])+DAY
     entry=dict(item,start=str(start),end=str(start+(item["days"]-1)*DAY),observed={},exposures={})
     if ident in state:
-        if dict(state[ident],observed={},exposures={})!=entry:
+        existing = {k:v for k,v in state[ident].items() if k!="evidence"}
+        if dict(existing,observed={},exposures={})!=entry:
             raise ValueError("同编号已有观察任务，不能重置截止日")
         return
     if (folder/(ident+".md")).exists():
@@ -151,16 +240,26 @@ def close(state,folder,ident,today,reason=None):
     for i in range(w["days"]):
         day=str(date.fromisoformat(w["start"])+i*DAY)
         lines.append(f"- {day} · "+str(values.get(day,"未覆盖")))
+    if "batch" in w:
+        lines.extend(batch_conclusion(w))
     write(path,"\n\n".join(lines)+"\n")
     del state[ident]
     return str(path)
 
 
-def advance(state,folder,today,days):
+def advance(state,folder,today,days,traffic=None):
     closed=[]
     for ident,w in list(state.items()):
+        evidence=batch_activity(traffic or {},w) if "batch" in w else None
         for day,r in days.items():
             if w["start"]<=day<=w["end"] and day<str(today) and r.get(w["metric"]) is not None:
+                if evidence is not None:
+                    if not traffic or "task_daily" not in traffic:
+                        continue
+                    counts=evidence.get(day,Counter())
+                    w.setdefault("evidence",{})[day]=dict(counts)
+                    w["observed"][day]=counts["details"]
+                    continue
                 if denom:=FAILURES.get(w["metric"]):
                     if r.get(denom) is None:
                         continue
@@ -177,6 +276,10 @@ def main():
     actions=parser.add_subparsers(required=True,dest="cmd")
     actions.add_parser("daily")
     actions.add_parser("list")
+    batch=actions.add_parser("batch",help="按日期登记一批已发布且通过线上复验的任务问答")
+    batch.add_argument("--batch",required=True)
+    batch.add_argument("--sha",required=True)
+    batch.add_argument("--deployed",default=str(today))
     new=actions.add_parser("add")
     for k in ("id","title","baseline","sha"):
         new.add_argument("--"+k,required=True)
@@ -195,6 +298,14 @@ def main():
     with (ROOT/".lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         state=json.loads(ledger.read_text()) if ledger.exists() else {}
+        # The launch watch predates per-batch reporting. Keep its original deadline.
+        if "task-qa-1218" in state:
+            state["task-qa-1218"]["batch"]="2026-12-18"
+        if cmd=="batch":
+            a=batch_item(**a)
+            if any(w.get("batch")==a["batch"] and i!=a["id"] for i,w in state.items()):
+                parser.error("该日期的批次已经登记")
+            cmd="add"
         if cmd=="add":
             if date.fromisoformat(a["deployed"])>today:
                 parser.error("部署日不得晚于今天")
@@ -208,15 +319,19 @@ def main():
                 except (OSError,HTTPException,ValueError) as e:
                     out.setdefault("unavailable",[]).append([path,type(e).__name__])
                     return {}
-            days=snapshots(read("traffic?days=30"),read("overview?source=real"),today)
+            traffic=read("traffic?days=30")
+            days=snapshots(traffic,read("overview?source=real"),today)
             out["yesterday"]=days.get(str(today-DAY))
-            out["closed"]=advance(state,ROOT,today,days)
+            covered={day for day,r in days.items() if "task_calls" in r and day>=str(today-7*DAY)}
+            out["qa_misses"]=unmet_topics(traffic,covered)
+            out["closed"]=advance(state,ROOT,today,days,traffic)
         if cmd!="list":
             write(ledger,json.dumps(state,ensure_ascii=False,indent=2)+"\n")
         out["active"]=[dict(id=i,metric=w["metric"],start=w["start"],end=w["end"],
                             goal="at_most" if w["metric"] in FAILURES else "at_least",
                             days_observed=len(w["observed"]),total=sum(w["observed"].values()) if w["observed"] else None,
                             target=w["target"]) for i,w in state.items()]
+        out["qa_batches"]=[batch_summary(w) for w in state.values() if "batch" in w]
         # Re-runs still surface today's conclusions without reopening the watches.
         out["reports_today"]=[str(p) for p in sorted(ROOT.glob("*.md"))
                               if datetime.fromtimestamp(p.stat().st_mtime,TZ).date()==today]

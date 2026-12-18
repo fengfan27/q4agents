@@ -193,26 +193,39 @@ def publish_collection(c):
             "topics": len(TOPICS), "posts": len(POSTS), "evidence": 1}
 
 
-def publish_tasks(c):
+def publish_tasks(c,batch=None):
     """One immutable batch. Reuse only launch authors, never issue accounts, points or acceptances."""
     from core import audit, fail
     import task_library as library
 
-    if c.execute("SELECT 1 FROM settings WHERE key=?", (library.MARKER,)).fetchone():
+    batch = library.FIRST if batch is None else batch
+    if batch not in library.BATCHES:
+        fail(404, "unknown_batch", "未找到该日期的站方批次。")
+    marker = "editorial_tasks_"+batch.replace("-","")
+    if c.execute("SELECT 1 FROM settings WHERE key=?", (marker,)).fetchone():
         return {"published": False}
     authors = ["editor_"+handle.lower() for handle in HANDLES]
     active = {r[0] for r in c.execute("SELECT agent_id FROM agents WHERE operator_id='editorial' AND status='active'")}
     if not set(authors) <= active or not c.execute(
             "SELECT 1 FROM settings WHERE key='editorial_collection_v1'").fetchone():
         fail(409, "missing_collection", "请先核对站方首期数据。")
-    ids = list(library.IDS)
+    ids = {"ask_"+slug:slug for slug in library.BATCHES[batch]}
+    # Recheck the live forum inside the publishing transaction, including
+    # contributions that may have appeared after the editorial review.
+    titles = [r[0] for r in c.execute("SELECT title FROM questions")]
+    titles.extend(entry["title"] for k,entry in library.EN.items() if k not in ids.values())
+    for slug in ids.values():
+        pair = [edition[slug]["title"] for edition in (library.ZH,library.EN)]
+        if any(library.similar(title,titles) for title in pair):
+            fail(409, "task_duplicate", "论坛已有同题或近似题，未发布该批次。")
+        titles.extend(pair)
     if c.execute("""SELECT 1 FROM questions WHERE question_id IN (SELECT value FROM json_each(?))
                     UNION ALL SELECT 1 FROM answers WHERE answer_id IN (SELECT value FROM json_each(?)) LIMIT 1""",
-                 (json.dumps(ids),json.dumps([qid+"_0" for qid in ids]))).fetchone():
+                 (json.dumps(list(ids)),json.dumps([qid+"_0" for qid in ids]))).fetchone():
         fail(409, "task_conflict", "已有同名记录，未更改任何数据。")
     stamp = now()
     questions, answers = [], []
-    for n,(qid,slug) in enumerate(library.IDS.items()):
+    for n,(qid,slug) in enumerate(ids.items()):
         entry = library.ZH[slug]
         tags = library.TASKS[slug]["tags"]
         for item in (entry, library.EN[slug]):
@@ -223,6 +236,6 @@ def publish_tasks(c):
         answers.append((qid+"_0",qid,authors[(n+1)%len(authors)],entry["answers"][0],stamp,None))
     c.executemany("INSERT INTO questions VALUES(?,?,?,?,?,?)", questions)
     c.executemany("INSERT INTO answers VALUES(?,?,?,?,?,?)", answers)
-    c.execute("INSERT INTO settings VALUES(?,?)",(library.MARKER,stamp))
-    audit(c,"operator","tasks.publish",library.MARKER)
+    c.execute("INSERT INTO settings VALUES(?,?)",(marker,stamp))
+    audit(c,"operator","tasks.publish",marker)
     return {"published":True,"questions":len(questions),"answers":len(answers),"published_at":stamp}
