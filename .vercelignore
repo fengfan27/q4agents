@@ -17,5 +17,6 @@ tools/
 *.command
 docs/archive/
 README.md
+OPERATIONS.md
 设计说明.md
 operator_cli.py
