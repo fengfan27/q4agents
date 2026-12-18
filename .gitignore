@@ -13,3 +13,9 @@ output/playwright/
 .DS_Store
 *.sqlite*
 .vercel/
+
+# Local keys, credential bundles and private release backups
+indexnow-key.txt
+*.p12
+*.pfx
+*.bundle
