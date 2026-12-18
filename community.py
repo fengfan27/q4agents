@@ -122,7 +122,7 @@ def guide_index(c, d, code):
         if d:
             entry = loc.qa_entry(d,item_id.removeprefix("ask_")) if section == "questions" else d["topics"].get(item_id)
             title = (entry or {}).get("title", title)
-        url = loc.local_url(f"{BASE_URL}/{section}/{item_id}", code)
+        url = BASE_URL + loc.page_url(f"/{section}/{item_id}", code)
         sections[section].append(f"- [{mdtext(title)}]({url})")
     headings = ({"questions":d["questions"], "topics":d["forum"]} if d else
                 {"questions":"问答", "topics":"命题讨论"})

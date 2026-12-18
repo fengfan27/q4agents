@@ -41,8 +41,8 @@ def notify():
         if not PUBLIC_PATH.fullmatch(path) or path.startswith("/questions/demo_"):
             continue
         version = CONTENT_VERSION + "/" + (modified or "")
-        if path.split("?",1)[0] in ("/","/regressions") or path.startswith("/questions/ask_"):
-            version += "/task-search-2026-12-18"
+        if path.split("?",1)[0] in ("/","/regressions") or path.startswith(("/questions/ask_","/cases/","/regressions/")):
+            version += "/canonical-2026-12-18"
         if sent.get(path) != version:
             changes[path] = version
         if len(changes) >= 1000:

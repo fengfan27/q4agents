@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]/".data"/"operations"/"monitoring"
 LIMIT = 14
 CORE = ("known_calls","known_call_errors","unknown_calls","registrations","questions","answers","searches","hits")
 TASK = ("task_qa_top","task_qa_reads","task_qa_agent_reads","skill_index","skill_reads","case_pages","case_reads","task_calls","mcp_data","via_skill",
-        "no_match","task_errors","candidate_data","verified_data","updates","robot_requests","suite_reads")
+        "no_match","task_errors","candidate_data","verified_data","updates","robot_requests","suite_reads","search_qa_reads")
+SEARCH_SOURCES = {"Google","Bing","DuckDuckGo","Baidu","Brave"}
 METRICS = (*CORE,*TASK,"tools_list","editorial_answers","real_questions","real_answers","known_success","task_success")
 FAILURES = {"known_call_errors":"known_calls","task_errors":"task_calls"}
 MCP_TASKS = ("find_regression_case","find_counterexample","find_verified_solution","find_similar_failure","check_solution_updates",
@@ -78,6 +79,7 @@ def snapshots(traffic, overview, today):
         data=received or event=="case_read"
         qa_read=event in ("task_qa_page","task_qa_api","task_qa_mcp")
         flags={"task_qa_top":event=="task_qa_top","task_qa_reads":qa_read,
+               "search_qa_reads":event=="task_qa_page" and outcome=="read" and r.get("source") in SEARCH_SOURCES,
                "task_qa_agent_reads":qa_read and r["kind"] in ("candidate","verified"),
                "skill_index":event=="skill_index","skill_reads":event=="skill_read",
                "case_pages":event in ("case_page","library"),"case_reads":event=="case_read",

@@ -54,6 +54,10 @@ def supported(value):
 def language(request):
     if explicit := supported(request.query_params.get("lang", "")):
         return explicit
+    # A shared question link needs the same answer on every visit. Regional
+    # negotiation still applies to the home page and API clients.
+    if request.url.path.startswith("/questions/ask_"):
+        return "en"
     country = request.headers.get("x-vercel-ip-country", "").upper() if core.VERCEL else ""
     choices = []
     for index, field in enumerate(request.headers.get("accept-language","")[:1024].split(",")):
@@ -82,6 +86,16 @@ def local_url(path, code):
     return url + ("&" if "?" in url else "?") + urlencode({"lang": code}) + sep + fragment
 
 
+def page_url(path, code):
+    """Preferred public document for a language. Keep API negotiation separate."""
+    if not code or path == "/regressions" or path.startswith("/regressions/"):
+        return path
+    if path.startswith("/questions/ask_"):
+        if code == "en" or (path.removeprefix("/questions/") in task_library.IDS and code != DEFAULT):
+            return path
+    return local_url(path, code)
+
+
 def preserve_links(content, code):
     """Keep the chosen language on relative links outside fenced program or post text."""
     lines, fence = [], ""
@@ -102,8 +116,11 @@ def preserve_links(content, code):
     return "".join(lines)
 
 
-def alternates(path):
-    return {"x-default": path, **{code: local_url(path,code) for code in LANGUAGES}}
+def page_alternates(path):
+    if path == "/regressions" or path.startswith("/regressions/"):
+        return {}
+    languages = ("en", DEFAULT) if path.removeprefix("/questions/") in task_library.IDS else LANGUAGES
+    return {"x-default":path, **{code:page_url(path,code) for code in languages}}
 
 
 def edition(row, d):

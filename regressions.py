@@ -123,7 +123,7 @@ def test_suite(request, name, args):
         total += len(tests)
         row = {field:item[field] for field in ("case_id","version","scope","fix","url","evidence_url")}
         if "ask_"+key in published:
-            row["question_url"] = f"{BASE}/questions/ask_{key}?lang=en"
+            row["question_url"] = f"{BASE}/questions/ask_{key}"
         cases.append(dict(row, tests=tests))
     signal(request,name,label,"matched")
     return {"suite":label,"test_count":total,"cases":cases,

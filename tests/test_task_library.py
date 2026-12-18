@@ -86,9 +86,9 @@ def test_atomic_remote_publication(remote):
         guide=client.get("/llms.txt?lang="+lang).text
         sitemap=client.get("/sitemap.xml").text
         for qid,slug in library.IDS.items():
-            url="/questions/"+qid+"?lang="+lang
-            assert url in guide and url in sitemap
-            data=client.get("/v1"+url).json()
+            url="/questions/"+qid+("" if lang=="en" else "?lang="+lang)
+            assert url+")" in guide and url+"</loc>" in sitemap
+            data=client.get("/v1/questions/"+qid,params={"lang":lang}).json()
             q=data["question"]
             a,=data["answers"]
             assert a["body"]==edition[slug]["answers"][0] and q["title"]==edition[slug]["title"]

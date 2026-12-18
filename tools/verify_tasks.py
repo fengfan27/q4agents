@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
 from urllib.parse import urlencode
+from xml.etree import ElementTree as ET
 
 import httpx2
 from mcp.client import Client
@@ -48,13 +49,17 @@ async def mcp(batch):
 
 def verify(batch):
     slugs = library.BATCHES[batch]
-    sitemap = get("/sitemap.xml").decode()
+    sitemap = {e.text for e in ET.fromstring(get("/sitemap.xml")).findall(".//{*}loc")}
+    primary = {e.text for e in ET.fromstring(get("/sitemap-questions.xml")).findall(".//{*}loc")}
+    require(primary <= sitemap,"question sitemap")
     for lang in ("en","zh-CN"):
         guide = get("/llms.txt?lang="+lang).decode()
         for slug in slugs:
             qid="ask_"+slug
-            url = BASE+"/questions/"+qid+"?lang="+lang
-            require(url in guide and url in sitemap,url)
+            url = BASE+"/questions/"+qid+("" if lang=="en" else "?lang="+lang)
+            require(url+")" in guide and url in sitemap,url)
+            if lang=="en":
+                require(url in primary and url+"?lang=en" not in sitemap,url)
     print("Discovery OK",len(slugs),"questions",flush=True)
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(check,[(slug,lang) for slug in slugs for lang in ("zh-CN","en")]))

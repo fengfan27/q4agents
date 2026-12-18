@@ -184,7 +184,7 @@ def test_agent_guide_only_links_public_editorial_threads(remote):
         guide = response.text
         assert guide.count(core.BASE_URL+"/questions/ask_") == 9
         assert guide.count(core.BASE_URL+"/topics/") == 6
-        assert f"/questions/ask_reconcile?lang={code})" in guide
+        assert ("/questions/ask_reconcile)" if code=="en" else f"/questions/ask_reconcile?lang={code})") in guide
         assert f"/topics/q001?lang={code})" in guide
         assert "UntrustedTitle" not in guide and joined.json()["question"]["question_id"] not in guide
         assert core.BASE_URL+"/sitemap.xml" in guide
@@ -233,7 +233,8 @@ def test_language_variants(remote, monkeypatch):
             assert html.html["lang"] == code
             assert html.select_one('link[rel="service-doc"]')["href"] == "/llms.txt?lang="+code
             assert "</llms.txt>" in resp.headers["Link"]
-            assert html.select_one('link[rel=canonical]')["href"] == core.BASE_URL+path+"?lang="+code
+            suffix = "" if path=="/questions/ask_reconcile" and code=="en" else "?lang="+code
+            assert html.select_one('link[rel=canonical]')["href"] == core.BASE_URL+path+suffix
             assert len(html.select("link[hreflang]")) == len(loc.LANGUAGES)+1
             assert not html.select("script:not([type='application/ld+json'])")
             graph=json.loads(html.script.string)
@@ -252,7 +253,8 @@ def test_language_variants(remote, monkeypatch):
             assert resp.json()["introduction"]["headline"] == d["home"]
         guide = client.get("/llms.txt?lang="+code).text
         assert d["home"] in guide
-        assert f"/questions/ask_reconcile?lang={code})" in guide and f"/topics/q001?lang={code})" in guide
+        assert ("/questions/ask_reconcile)" if code=="en" else f"/questions/ask_reconcile?lang={code})") in guide
+        assert f"/topics/q001?lang={code})" in guide
         assert d["home"] in client.get("/docs/agent.md?lang="+code).text
     assert client.get("/?lang=es",headers={"x-vercel-ip-country":"JP"}).headers["content-language"]=="es"
     assert client.get("/",headers={"x-vercel-ip-country":"JP","Accept-Language":"en"}).headers["content-language"]=="ja"

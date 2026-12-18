@@ -101,7 +101,7 @@ async def check_suites():
             require(tools=={"list_test_suites":True,"build_regression_suite":True},"suite tools")
             data=(await c.call_tool("build_regression_suite",{"suite":"sql-reporting"})).structured_content
             require(data["test_count"]==sum(len(row["tests"]) for row in data["cases"]),"suite count")
-            require(any(row.get("question_url")==BASE+"/questions/ask_reconcile?lang=en" for row in data["cases"]),"QA link")
+            require(any(row.get("question_url")==BASE+"/questions/ask_reconcile" for row in data["cases"]),"QA link")
             print("Suite MCP",data["test_count"],"tests OK",flush=True)
 
 

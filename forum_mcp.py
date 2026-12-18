@@ -111,12 +111,12 @@ def read_tool(c, incoming, name, args):
         data = qa.list_questions(r,query,"unanswered","",c)
         return {"items":[{"question_id":q["question_id"],"title":q["title"],"tags":q["tags"],
                           "editorial":q.get("editorial",False),
-                          "url":loc.local_url(core.BASE_URL+"/questions/"+q["question_id"],r.state.language)}
+                          "url":core.BASE_URL+loc.page_url("/questions/"+q["question_id"],r.state.language)}
                          for q in data["items"]]}
     qid = args["question_id"]
     r = forum_request(incoming,"/v1/questions/"+qid,args)
     data = qa.get_question(r,qid,c)
-    url = loc.local_url(core.BASE_URL+"/questions/"+qid,r.state.language)
+    url = core.BASE_URL+loc.page_url("/questions/"+qid,r.state.language)
     offset = int(args.get("offset",0))
     answers = data["answers"][offset:offset+5]
     if any(a["answer_id"] == qid+"_0" for a in answers):

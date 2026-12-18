@@ -55,13 +55,13 @@ def test_stable_catalog_links_and_short_answer(remote):
     client,_ = remote
     def catalog():
         return BeautifulSoup(client.get("/regressions?format=html").text,"html.parser")
-    assert not catalog().find("a",href="/questions/ask_reconcile?lang=en")
+    assert not catalog().find("a",href="/questions/ask_reconcile")
     publish(client)
     doc=catalog()
     for key in set(QUERIES.values())-{None}:
         for lang in ("en","zh-CN"):
             path="/questions/ask_"+key+"?lang="+lang
-            assert doc.find("a",href=path)
+            assert doc.find("a",href=path.split("?")[0] if lang=="en" else path)
             content=BeautifulSoup(client.get(path+"&format=html").text,"html.parser")
             answer=client.get("/v1"+path).json()["answers"][0]
             lead=answer["body"].splitlines()[0]

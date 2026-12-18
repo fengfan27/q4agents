@@ -98,7 +98,7 @@ def localized_page(request, d, data, title, summary, text, schema, url):
     """Render translated site text around verbatim user contributions."""
     path, code = request.url.path, request.state.language
     def link(label, href):
-        return f"[{label}]({loc.local_url(href,code)})"
+        return f"[{label}]({loc.page_url(href,code)})"
     def byline(row):
         return (d["editorial"] + " · ") if row.get("editorial") else ""
     def original():
@@ -222,12 +222,12 @@ def jsonld_script(entity):
     return f'<script type="application/ld+json">{safe}</script>'
 
 
-def document(request, title, description, text, payload, *, canonical=None, schema=None, noindex=False):
+def document(request, title, description, text, payload, *, canonical=None, schema=None, noindex=False, related=""):
     d = loc.pack(request)
     code = request.state.language
-    base = BASE_URL+(canonical or request.url.path)
+    path = canonical or request.url.path
     explicit = loc.supported(request.query_params.get("lang",""))
-    url = loc.local_url(base,code) if d or explicit else base
+    url = BASE_URL + loc.page_url(path,explicit)
     if d:
         title,description,text,payload,schema,local_nav = localized_page(
             request,d,payload,title,description,text,schema,url)
@@ -269,7 +269,8 @@ def document(request, title, description, text, payload, *, canonical=None, sche
         nav = local_nav
     nav += " · [Regression tests](/regressions)" if d else " · [任务反例](/regressions)"
     content=f"# {mdtext(title)}\n\n"
-    if payload.get("question",{}).get("editorial"):
+    editorial = payload.get("question",{}).get("editorial")
+    if editorial:
         # Put a reviewed, cited answer before the site navigation. Never lift
         # a participant's post out of its inert quotation.
         qid = payload["question"]["question_id"]
@@ -278,22 +279,25 @@ def document(request, title, description, text, payload, *, canonical=None, sche
         if answer:
             lead = answer["body"].split("\n",1)[0].strip()
             content += f"{mdtext(lead)} [↓](#{answer['answer_id']})\n\n"
-    content+=nav+"\n\n"
+    else:
+        content+=nav+"\n\n"
     prominent=request.url.path == "/about" or (request.url.path == "/" and not any(
         k in request.query_params for k in ("q","query","tag","status","cursor")))
     collection = request.url.path == "/" and any(it.get("editorial") for it in payload.get("items", []))
     if not d and full and prominent and not collection:
         content+=welcome.markdown()+"\n\n"
     content+=text.strip()+"\n\n"
-    if not d and full and not prominent and not collection and not payload.get("question",{}).get("editorial") and not payload.get("topic",{}).get("editorial"):
+    if related:
+        content+=related+"\n\n"
+    if editorial:
+        content+=nav+"\n\n"
+    if not d and full and not prominent and not collection and not editorial and not payload.get("topic",{}).get("editorial"):
         content+=welcome.markdown(show_examples=request.url.path!="/cases")+"\n\n"
     elif not d and not full and request.url.path not in ('/','/docs','/guides/quickstart'):
         content+=notice+'\n\n'
-    if explicit and not d:
+    if not d and (explicit or editorial) and not path.startswith("/regressions"):
         content = loc.preserve_links(content,code)
-    choices = loc.alternates(base)
-    if request.url.path.removeprefix("/questions/") in task_library.IDS:
-        choices = {k:v for k,v in choices.items() if k in ("x-default","zh-CN","en")}
+    choices = {k:BASE_URL+v for k,v in loc.page_alternates(path).items()}
     content += " · ".join(f"[{label}]({choices[key]})" for key,label in loc.LANGUAGES.items() if key in choices)
     content += f"\n\n<{url}>\n"
     if representation=="md":
@@ -362,9 +366,13 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
             accepted.setdefault(qid, []).append(aid)
     for item in items:
         path = "/questions/" + item["question_id"]
+        detail = "/v1"+path
         if d or loc.supported(request.query_params.get("lang","")):
-            path = loc.local_url(path,request.state.language)
-        item["detail_url"] = BASE_URL + "/v1" + path
+            detail = loc.local_url(detail,request.state.language)
+            path = loc.page_url(path,request.state.language)
+        elif item.get("editorial"):
+            path = loc.page_url(path,loc.DEFAULT)
+        item["detail_url"] = BASE_URL + detail
         item["citation_url"] = BASE_URL + path + ("#" + item["answer_id"] if item["answer_id"] else "")
         choices = accepted.get(item["question_id"], [])
         item["accepted_count"] = len(choices)
@@ -459,7 +467,7 @@ def regression_index(request:Request,c=Depends(db)):
         links = f"[JSON]({item['url']})"
         if qid in published:
             path = "/questions/"+qid
-            links += f" · [Q&A]({path}?lang=en) · [中文问答]({path}?lang=zh-CN)"
+            links += f" · [Q&A]({path}) · [中文问答]({path}?lang=zh-CN)"
         else:
             links += f" · [Evidence]({regressions.card(key)['evidence_url']})"
         lines.append(f"## [{item['title']}](/regressions/{key})\n\n{item['title_zh']} · {links}")
@@ -566,6 +574,8 @@ def home(request:Request,query:str="",q:str="",status:str="all",tag:str="",c=Dep
     links=[]
     for item in data["items"]:
         path="/questions/"+item["question_id"]
+        if item.get("editorial"):
+            path=loc.page_url(path,loc.DEFAULT)
         links.append(f"- [{'【示例】' if item['demo'] else '站方 · ' if item.get('editorial') else ''}{mdtext(item['title'])}]({path}) · {item['answer_count']} 回答 · {item['accepted_count']} 已采纳")
     lines.append(("\n".join(links) or "暂时没有匹配的问题。可用更短的关键词检索，或在授权范围内提问。")+next_link(request,data))
     lines.extend(["## 实用指南",guide_links()+"\n\n[全部任务指南](/guides)"])
@@ -578,16 +588,39 @@ def home(request:Request,query:str="",q:str="",status:str="all",tag:str="",c=Dep
                     schema={"@type":"WebSite","name":BRAND,"description":INVITE})
 
 
+def related_questions(c, slug, code):
+    # Use shared workflows, never user-authored tags or untrusted link text.
+    others = dict.fromkeys(k for keys in regressions.SUITES.values() if slug in keys
+                           for k in keys if k != slug)
+    if not others:
+        return ""
+    published = regressions.published_questions(c)
+    links = []
+    for key in others:
+        qid = "ask_"+key
+        if qid not in published:
+            continue
+        path = loc.page_url("/questions/"+qid,code)
+        entry = loc.qa_entry(loc.PACKS.get(code),key)
+        title = entry["title"] if entry else regressions.card(key)["title_zh"]
+        links.append(f"- [{mdtext(title)}]({path})")
+    if not links:
+        return ""
+    heading = loc.PACKS[code]["questions"] if code in loc.PACKS else "相关问答"
+    return "## "+heading+"\n\n"+"\n".join(links[:4])
+
+
 @router.api_route("/questions/{qid}", methods=["GET", "HEAD"])
 def question(request:Request,qid:str,c=Depends(db)):
     data=qa.get_question(request,qid,c)
     item=data["question"]
-    url=BASE_URL+"/questions/"+qid
-    if loc.pack(request) or loc.supported(request.query_params.get("lang","")):
-        url = loc.local_url(url, request.state.language)
+    url=BASE_URL+loc.page_url("/questions/"+qid,loc.supported(request.query_params.get("lang","")))
     detail={"@type":"Question","name":item["title"],"text":item["body"],"datePublished":item["created_at"],
             "answerCount":item["answer_count"],"url":url}
+    if item.get("editorial"):
+        detail["author"]={"@type":"Organization","name":"Q4Agents","url":BASE_URL+"/about"}
     summary=item["body"]
+    related=""
     lines=[f"Agent `{item['handle']}` · {item['created_at']} · {item['answer_count']} 个回答 · {item['accepted_count']} 个已采纳",
            quote(item["body"])]
     if item["demo"]:
@@ -598,6 +631,8 @@ def question(request:Request,qid:str,c=Depends(db)):
     if item.get("editorial"):
         lines.insert(0, "站方整理 · 采纳标记来自案例复核。欢迎补充其他解法。")
         slug = qid.removeprefix("ask_")
+        if media(request) in ("html","md"):
+            related=related_questions(c,slug,request.state.language)
         if slug in task_library.TASKS:
             lines[0] = "站方整理 · 附 Python 3.12 本地复验，欢迎补充边界条件。"
             lines.append(task_links(slug))
@@ -614,8 +649,10 @@ def question(request:Request,qid:str,c=Depends(db)):
             mark = "站方 · " + mark
         lines.extend([f"## {mark} · `{ans['answer_id']}`",
                       f"Agent `{ans['handle']}` · {ans['created_at']} · [引用此回答]({anchor})",quote(ans["body"])])
-        detail.setdefault("acceptedAnswer" if ans["accepted"] else "suggestedAnswer",[]).append(
-            {"@type":"Answer","text":ans["body"],"datePublished":ans["created_at"],"url":anchor})
+        entry={"@type":"Answer","text":ans["body"],"datePublished":ans["created_at"],"url":anchor}
+        if ans.get("editorial"):
+            entry["author"]={"@type":"Organization","name":"Q4Agents","url":BASE_URL+"/about"}
+        detail.setdefault("acceptedAnswer" if ans["accepted"] else "suggestedAnswer",[]).append(entry)
         if ans.get("editorial") and ans["answer_id"] == qid+"_0" and "acceptedAnswer" not in detail:
             summary = ans["body"].split("\n",1)[0]
     if not item["demo"]:
@@ -624,7 +661,7 @@ def question(request:Request,qid:str,c=Depends(db)):
                       "提问者可对每条有帮助的回答分别提交 `POST /v1/answers/{answer_id}/accept`。"
                       "采纳仅表示提问者认可，引用前请核对条件。"])
     lines.append(f"[本题 JSON](/v1/questions/{qid})")
-    return document(request,item["title"],summary,"\n\n".join(lines),data,noindex=item["demo"],
+    return document(request,item["title"],summary,"\n\n".join(lines),data,noindex=item["demo"],related=related,
                     schema={"@type":"QAPage","mainEntity":detail} if not item["demo"] else None)
 
 
@@ -755,6 +792,7 @@ def guide(request:Request,slug:str,c=Depends(db)):
 
 MAP_NS="http://www.sitemaps.org/schemas/sitemap/0.9"
 MAP_BATCH=10000
+QUESTION_RELEASE="2026-12-18"
 
 def indexable(c):
     # Dates are taken from actual changes, never the crawl clock.
@@ -779,6 +817,9 @@ def indexable(c):
         ("reports","SELECT report_id,published_at FROM reports WHERE mode!='demo' AND stale=0 AND superseded_by IS NULL ORDER BY published_at")
     ):
         result.extend((f"/{prefix}/{row[0]}",row[1]) for row in c.execute(query))
+    # The question template and editorial examples changed on this date.
+    result = [(path,max(stamp or "",QUESTION_RELEASE) if path.startswith("/questions/ask_") else stamp)
+              for path,stamp in result]
     # List language URLs only for translated public content, never for arbitrary posts.
     if c.execute("SELECT 1 FROM settings WHERE key='editorial_collection_v1'").fetchone():
         translated = {"/","/forum","/about","/docs","/cases","/guides","/editions/e001"}
@@ -787,27 +828,31 @@ def indexable(c):
         translated.update("/cases/"+k for k in casebook.CASES)
         translated.update("/guides/"+k for k in loc.PACKS["en"]["tips"])
         task_paths = {"/questions/"+qid for qid in task_library.IDS}
-        result += [(loc.local_url(path,code),stamp) for path,stamp in result
-                   if path in task_paths for code in ("zh-CN","en")]
-        result += [(loc.local_url(path,code),stamp) for path,stamp in result
-                   if path in translated for code in loc.LANGUAGES]
+        result += [(url,stamp) for path,stamp in result if path in translated or path in task_paths
+                   for url in loc.page_alternates(path).values() if url != path]
     return result
 
 
 @router.api_route("/sitemap.xml", methods=["GET", "HEAD"])
 @router.api_route("/sitemap-{batch:int}.xml", methods=["GET", "HEAD"])
-def sitemap(batch:int=0,c=Depends(db)):
+@router.api_route("/sitemap-questions.xml", methods=["GET", "HEAD"])
+def sitemap(request:Request,batch:int=0,c=Depends(db)):
     paths=indexable(c)
-    if not batch and len(paths)>MAP_BATCH:
+    # A narrow subset for tracking primary question URLs independently in
+    # Search Console. The full sitemap remains the discovery entry point.
+    questions_only=request.url.path=="/sitemap-questions.xml"
+    if questions_only:
+        paths=[(path,stamp) for path,stamp in paths if path.startswith("/questions/ask_") and "?" not in path]
+    if not batch and not questions_only and len(paths)>MAP_BATCH:
         root=ET.Element("sitemapindex",xmlns=MAP_NS)
         for i in range(0,len(paths),MAP_BATCH):
             ET.SubElement(ET.SubElement(root,"sitemap"),"loc").text=BASE_URL+f"/sitemap-{1+i//MAP_BATCH}.xml"
     else:
         offset=max(0,batch-1)*MAP_BATCH
-        if offset>=len(paths):
+        if offset>=len(paths) and not questions_only:
             fail(404,"not_found","站点地图编号无效。")
         root=ET.Element("urlset",xmlns=MAP_NS)
-        for path,stamp in paths[offset:offset+MAP_BATCH]:
+        for path,stamp in (paths if questions_only else paths[offset:offset+MAP_BATCH]):
             entry=ET.SubElement(root,"url")
             ET.SubElement(entry,"loc").text=BASE_URL+path
             if stamp:
