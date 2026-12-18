@@ -4,6 +4,7 @@ import re
 from urllib.parse import urlencode
 import core
 import casebook
+import task_library
 
 DEFAULT = "zh-CN"
 
@@ -111,10 +112,18 @@ def edition(row, d):
     return row
 
 
+def qa_entry(d, slug):
+    # The new batch has two authored editions. Other locales use the English
+    # text with their localized navigation, without inventing translated pages.
+    if slug in task_library.TASKS:
+        return task_library.EN[slug] if d else task_library.ZH[slug]
+    return d["qa"].get(slug) if d else None
+
+
 def editorial_question(item, d):
     if not d or not item.get("editorial"):
         return item
-    entry = d["qa"].get(item["question_id"].removeprefix("ask_"))
+    entry = qa_entry(d, item["question_id"].removeprefix("ask_"))
     if not entry:
         return item
     row = dict(item)

@@ -16,7 +16,7 @@ DAY = timedelta(days=1)
 ROOT = Path(__file__).resolve().parents[1]/".data"/"operations"/"monitoring"
 LIMIT = 14
 CORE = ("known_calls","known_call_errors","unknown_calls","registrations","questions","answers","searches","hits")
-TASK = ("skill_index","skill_reads","case_pages","case_reads","task_calls","mcp_data","via_skill",
+TASK = ("task_qa_top","task_qa_reads","task_qa_agent_reads","skill_index","skill_reads","case_pages","case_reads","task_calls","mcp_data","via_skill",
         "no_match","task_errors","candidate_data","verified_data","updates","robot_requests")
 METRICS = (*CORE,*TASK,"tools_list","editorial_answers","real_questions","real_answers","known_success","task_success")
 FAILURES = {"known_call_errors":"known_calls","task_errors":"task_calls"}
@@ -73,7 +73,10 @@ def snapshots(traffic, overview, today):
             continue
         received=event in ("find_regression_case","find_counterexample","check_solution_updates") and outcome in ("matched","updated")
         data=received or event=="case_read"
-        flags={"skill_index":event=="skill_index","skill_reads":event=="skill_read",
+        qa_read=event in ("task_qa_page","task_qa_api","task_qa_mcp")
+        flags={"task_qa_top":event=="task_qa_top","task_qa_reads":qa_read,
+               "task_qa_agent_reads":qa_read and r["kind"] in ("candidate","verified"),
+               "skill_index":event=="skill_index","skill_reads":event=="skill_read",
                "case_pages":event in ("case_page","library"),"case_reads":event=="case_read",
                "task_calls":event in MCP_TASKS,"task_errors":outcome=="error","mcp_data":received,
                "via_skill":data and r["via_skill"],"no_match":outcome=="no_match",

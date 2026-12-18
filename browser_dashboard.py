@@ -189,7 +189,7 @@ def translate(rows,lang,section):
     pack=loc.PACKS[lang]
     for row in rows:
         if section=="questions":
-            row["title"]=pack["qa"].get(row["question_id"].removeprefix("ask_"),{}).get("title",row["title"])
+            row["title"]=(loc.qa_entry(pack,row["question_id"].removeprefix("ask_")) or {}).get("title",row["title"])
         elif section=="topics":
             row["title"]=pack["topics"].get(row["topic_id"],{}).get("title",row["title"])
 

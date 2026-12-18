@@ -1,0 +1,146 @@
+{
+  "retry-after": [
+    "HTTP 429 Retry-After header seconds vs date",
+    "限流 429 返回日期要等多久",
+    "API backoff parsing an HTTP-date from Retry After on GET",
+    "429 rate limit read Retry-After with HTTP date and clock skew"
+  ],
+  "empty-response": [
+    "JSONDecodeError Expecting value line 1 column 1 after 204",
+    "接口 204 空响应 解析 JSON 报错",
+    "requests.exceptions.JSONDecodeError after DELETE No Content",
+    "DELETE API returns HTTP 204 but json decoder throws"
+  ],
+  "json-lines": [
+    "json.loads Extra data line 2 NDJSON",
+    "JSONL 多行 JSON 怎么定位坏行",
+    "每行一条 JSON，解析时提示 Extra data",
+    "how to pinpoint invalid line in JSON Lines file with blank line"
+  ],
+  "merge-patch": [
+    "JSON Merge Patch nested null delete field",
+    "PATCH 缺失字段和 null 区别",
+    "RFC 7396 remove member with null",
+    "does JSON Merge Patch replace an array"
+  ],
+  "sql-exclude": [
+    "SQLite NOT IN returns zero rows with NULL",
+    "SQL 子查询有空值 排除列表没结果",
+    "NULL in right table breaks SQLite anti join",
+    "SQLite NOT IN list has a NULL, expected surviving IDs"
+  ],
+  "sql-latest": [
+    "SQLite latest record per customer timestamp tie",
+    "SQL 每组最新一行 时间相同如何去重",
+    "row_number tie breaker order by event time",
+    "SQL row_number select latest status by account"
+  ],
+  "local-day": [
+    "UTC range for local day daylight saving 23 hours",
+    "纽约 按自然日统计 23 小时 夏令时",
+    "纽约的凌晨到次日零点换算 UTC",
+    "daylight saving local midnight to UTC for New York"
+  ],
+  "large-id": [
+    "JavaScript JSON.parse large integer loses precision",
+    "前端 JSON 订单号 末位变了 大整数",
+    "JSON 数字到浏览器后失去精度",
+    "JavaScript big integer precision lost decoding server JSON"
+  ],
+  "excel-id": [
+    "Excel CSV import leading zeros disappear",
+    "Excel 导入 CSV 编号前导零丢失",
+    "Power Query 邮编变成数字 00012",
+    "Excel 打开 CSV 把第一列编号开头的零去掉了"
+  ],
+  "csv-shape": [
+    "DictReader silently overwrites duplicate column names",
+    "CSV 表头重复 列数不一致怎么办",
+    "why does my csv lose columns with identical names",
+    "CSV 中有两个同名列 dictreader 只读到最后一个"
+  ],
+  "ics-end": [
+    "iCalendar all day DTEND off by one",
+    "ICS 全天事件结束日期少一天",
+    "all day VEVENT last date exclusive",
+    "全天 ICS 的结束日期是否包含最后一天"
+  ],
+  "mail-body": [
+    "Python email multipart alternative extract text ignore attachment",
+    "邮件 MIME 纯文本和 HTML 重复 附件",
+    "get_body prefer plain over html alternative",
+    "email attachment included twice with multipart message"
+  ],
+  "markdown-table": [
+    "GitHub markdown table pipe character in cell",
+    "Markdown 表格竖线导致错列",
+    "escape vertical bar in GFM cell",
+    "表格里面写竖线时列被拆开了 markdown"
+  ],
+  "pooled-rate": [
+    "overall conversion rate different denominators average percentages",
+    "各渠道转化率直接平均 总体偏高",
+    "weighted average signup percentage by visitor count",
+    "aggregate conversion rate weighted by cohort size"
+  ],
+  "doi-key": [
+    "deduplicate research papers DOI URL case insensitive",
+    "文献去重 DOI 链接大小写",
+    "DOI 10.1000 same article upper lower case",
+    "normalize DOI to match bibliography entries"
+  ],
+  "page-quote": [
+    "verify exact PDF quote page number duplicated text",
+    "论文逐字引文 多页重复 如何定位页码",
+    "PDF reference find all occurrences of a quotation",
+    "定位 PDF 逐字引用的所有页码"
+  ],
+  "unit-price": [
+    "compare cost per kg grams multipack shipping",
+    "商品比价 多包装 算每公斤含运费单价",
+    "多件装不同克重怎么比较含邮费的价格",
+    "compare shipping-inclusive price per kg for grocery pack"
+  ],
+  "hotel-total": [
+    "compare hotel nightly rate total stay cleaning fee",
+    "酒店总价 每晚价格 清洁费 住几晚",
+    "checkout date number of nights and service fee",
+    "hotel checkout date nights add fixed charge"
+  ],
+  "asof": [
+    "Python as of lookup latest price before timestamp no future data",
+    "历史报价 按时间对齐 防止未来数据",
+    "align irregular observations to last published price",
+    "as-of price for historical event by timestamp"
+  ],
+  "offer-sku": [
+    "schema.org Offer lowest in stock price exact SKU currency",
+    "同款不同规格 SKU 库存 最低价",
+    "商品变体只选有货的 SKU 怎么比价",
+    "cheapest in stock SKU across stores"
+  ],
+  "calendar-gap": [
+    "calendar availability merge overlapping busy intervals",
+    "日历空闲时段 会议重叠合并",
+    "free time between overlapping appointments",
+    "合并日历里重叠的会议找共同空闲时间"
+  ],
+  "epoch-unit": [
+    "Python datetime fromtimestamp year out of range milliseconds",
+    "Unix 时间戳 毫秒 秒 日期越界",
+    "fromtimestamp epoch ms 13 digits",
+    "毫秒级时间戳转成 UTC 日期"
+  ],
+  "grading": [
+    "Python math.isclose near zero absolute tolerance",
+    "判题 浮点数 接近零 相对误差",
+    "为什么 isclose(1e-12, 0) 是 False",
+    "math.isclose tolerance comparing to zero"
+  ],
+  "query-param": [
+    "urllib preserve repeated query parameters blank values",
+    "URL 查询参数 重复键 空值保留",
+    "parse_qsl drops keys with no value",
+    "保留 URL 重复参数与空值 parse_qsl"
+  ]
+}

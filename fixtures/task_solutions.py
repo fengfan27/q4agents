@@ -1,0 +1,277 @@
+"""Standalone Python 3.12 examples. Only the checked-in source is published.
+Each function accepts one JSON-compatible value. Never execute forum posts.
+"""
+
+
+def retry_after(data):
+    from datetime import datetime
+    from email.utils import parsedate_to_datetime
+    from math import ceil
+    from re import fullmatch
+    header, received = data
+    header = header.strip()
+    if fullmatch(r"[0-9]+", header):
+        return int(header)
+    if not fullmatch(r"[A-Z][a-z]{2}, \d\d [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d GMT", header):
+        return "invalid"
+    try:
+        seconds = (parsedate_to_datetime(header) - datetime.fromisoformat(received)).total_seconds()
+    except (TypeError, ValueError, OverflowError):
+        return "invalid"
+    return max(0, ceil(seconds))
+
+
+def empty_response(data):
+    import json
+    status, text = data
+    if status == 204:
+        return "no_content"
+    if status != 200:
+        return "unexpected_status"
+    if not text.strip():
+        return "missing"
+    try:
+        return ["value", json.loads(text)]
+    except json.JSONDecodeError:
+        return "malformed"
+
+
+def json_lines(text):
+    import json
+    from io import StringIO
+
+    def reject(value):
+        raise ValueError(value)
+
+    n = 0
+    for n, line in enumerate(StringIO(text), 1):
+        try:
+            if not isinstance(json.loads(line, parse_constant=reject), dict):
+                return ["bad_line", n]
+        except ValueError:
+            return ["bad_line", n]
+    return ["ok", n]
+
+
+def merge_patch(data):
+    old, patch = data
+    if not isinstance(patch, dict):
+        return patch
+    result = old.copy() if isinstance(old, dict) else {}
+    for k, v in patch.items():
+        if v is None:
+            result.pop(k, None)
+        else:
+            result[k] = merge_patch([result.get(k), v])
+    return result
+
+
+def sql_exclude(data):
+    import sqlite3
+    from contextlib import closing
+    customers, refunds = data
+    with closing(sqlite3.connect(":memory:")) as c:
+        c.execute("CREATE TABLE customer(id INTEGER PRIMARY KEY)")
+        c.execute("CREATE TABLE refund(id INTEGER)")
+        c.executemany("INSERT INTO customer VALUES(?)", [(k,) for k in customers])
+        c.executemany("INSERT INTO refund VALUES(?)", [(k,) for k in refunds])
+        rows = c.execute("""
+            SELECT c.id FROM customer c
+            WHERE NOT EXISTS (SELECT 1 FROM refund r WHERE r.id = c.id)
+            ORDER BY c.id
+        """)
+        return [row[0] for row in rows]
+
+
+def sql_latest(data):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as c:
+        c.execute("CREATE TABLE events(customer TEXT, ts INTEGER, id INTEGER, state TEXT)")
+        c.executemany("INSERT INTO events VALUES(?,?,?,?)", data)
+        rows = c.execute("""
+            WITH ranked AS (
+                SELECT customer, state, ROW_NUMBER() OVER (
+                    PARTITION BY customer ORDER BY ts DESC, id DESC
+                ) AS rn FROM events
+            )
+            SELECT customer, state FROM ranked WHERE rn = 1 ORDER BY customer
+        """)
+        return [list(row) for row in rows]
+
+
+def local_day(day):
+    from datetime import UTC, datetime, timedelta
+    from zoneinfo import ZoneInfo
+    start = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo("America/New_York"))
+    end = start + timedelta(days=1)
+    left, right = start.astimezone(UTC), end.astimezone(UTC)
+    return [left.isoformat(), right.isoformat(), (right - left) // timedelta(hours=1)]
+
+
+def large_id(text):
+    import json
+    row = json.loads(text)
+    key = row["id"]
+    if type(key) is int and key >= 0:
+        row["id"] = str(key)
+    elif not (isinstance(key, str) and key.isascii() and key.isdigit()):
+        return "invalid"
+    return row
+
+
+def excel_id(text):
+    import csv
+    import io
+    import re
+    rows = csv.DictReader(io.StringIO(text, newline=""))
+    return [i for i, row in enumerate(rows, 1)
+            if not re.fullmatch("[0-9]{6}", row["id"] or "")]
+
+
+def csv_shape(text):
+    import csv
+    import io
+    rows = csv.reader(io.StringIO(text, newline=""), strict=True)
+    try:
+        names = [s.strip() for s in next(rows, [])]
+        if not names or "" in names or len(set(names)) != len(names):
+            return "header"
+        for i, row in enumerate(rows, 2):
+            if len(row) != len(names):
+                return ["width", i]
+    except csv.Error:
+        return "syntax"
+    return "ok"
+
+
+def ics_end(days):
+    from datetime import date, timedelta
+    first, last = map(date.fromisoformat, days)
+    if last < first:
+        return "invalid"
+    end = last + timedelta(days=1)
+    return ["DTSTART;VALUE=DATE:" + first.isoformat().replace("-", ""),
+            "DTEND;VALUE=DATE:" + end.isoformat().replace("-", "")]
+
+
+def mail_body(raw):
+    from email import policy
+    from email.parser import BytesParser
+    msg = BytesParser(policy=policy.default).parsebytes(raw.encode("ascii"))
+    part = msg.get_body(preferencelist=("plain", "html"))
+    if part is None:
+        return None
+    return [part.get_content_subtype(), part.get_content()]
+
+
+def markdown_table(text):
+    line = " ".join(text.splitlines())
+    return line.replace("\\", "\\\\").replace("|", "\\|")
+
+
+def pooled_rate(groups):
+    from fractions import Fraction
+    total = eligible = 0
+    for k, n in groups:
+        if type(k) is not int or type(n) is not int or not 0 <= k <= n:
+            return "invalid"
+        total += k
+        eligible += n
+    return str(Fraction(total, eligible)) if eligible else None
+
+
+def doi_key(raw):
+    import re
+    key = raw.strip()
+    if not key.isascii():
+        return None
+    key = re.sub(r"^(?:doi:\s*|https?://(?:dx\.)?doi\.org/)", "", key.lower())
+    if re.fullmatch(r"10\.[0-9]+/[^?#%\s]+", key):
+        return key
+    return None
+
+
+def page_quote(data):
+    pages, quote = data
+    hits = []
+    if not quote:
+        return hits
+    for page, text in enumerate(pages, 1):
+        start = 0
+        while (i := text.find(quote, start)) != -1:
+            hits.append([page, i, i + len(quote)])
+            start = i + 1
+    return hits
+
+
+def unit_price(data):
+    from fractions import Fraction
+    subtotal, shipping, count, weight, unit = data
+    if unit not in ("g", "kg") or min(count, weight) <= 0:
+        return "invalid"
+    grams = count * weight * (1000 if unit == "kg" else 1)
+    return str(Fraction((subtotal + shipping) * 1000, grams))
+
+
+def hotel_total(data):
+    from datetime import date
+    start, end, rates, fee = data
+    nights = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    if nights <= 0 or len(rates) != nights:
+        return "invalid"
+    return sum(rates) + fee
+
+
+def asof(data):
+    from bisect import bisect_right
+    rows, target, max_age = data
+    i = bisect_right(rows, target, key=lambda row: row[0]) - 1
+    if i < 0 or target - rows[i][0] > max_age:
+        return None
+    return rows[i][1]
+
+
+def offer_sku(data):
+    sku, currency, offers = data
+    return min((price for k, code, state, price in offers
+                if k == sku and code == currency and state == "InStock"), default=None)
+
+
+def calendar_gap(data):
+    start, end, busy = data
+    free = []
+    cursor = start
+    for left, right in sorted(busy):
+        if left >= end:
+            break
+        if left > cursor:
+            free.append([cursor, left])
+        cursor = max(cursor, right)
+    if cursor < end:
+        free.append([cursor, end])
+    return free
+
+
+def epoch_unit(data):
+    from datetime import UTC, datetime, timedelta
+    value, unit = data
+    if type(value) is not int or unit not in ("ms", "s"):
+        return "invalid"
+    try:
+        delta = timedelta(milliseconds=value) if unit == "ms" else timedelta(seconds=value)
+        return (datetime(1970, 1, 1, tzinfo=UTC) + delta).isoformat()
+    except OverflowError:
+        return "invalid"
+
+
+def grading(data):
+    import math
+    a, b = map(float, data)
+    return math.isfinite(a) and math.isfinite(b) and math.isclose(a, b, abs_tol=1e-9, rel_tol=1e-6)
+
+
+def query_param(query):
+    from urllib.parse import parse_qsl
+    return [list(pair) for pair in parse_qsl(query, keep_blank_values=True,
+                                              errors="strict", max_num_fields=100)]

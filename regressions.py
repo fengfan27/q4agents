@@ -8,15 +8,17 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 
 import core
+import task_library
 
 router = APIRouter()
 BASE = core.BASE_URL
 ROOT = core.ROOT / "fixtures" / "regressions"
 # Keep published files immutable. Add a new revision to change a case.
 VERSIONS = {int(p.stem[1:]): json.loads(p.read_text()) for p in ROOT.glob("v[0-9]*.json")}
+VERSIONS[1].update(task_library.vectors())
 LATEST = {key: version for version in sorted(VERSIONS) for key in VERSIONS[version]}
 TASKS = {
-    "find_regression_case": "Get data-only regression tests (inputs and expected outputs or rejection) before shipping a fix. Covers LLM JSON, SQL totals, pagination, DST, translation, CSV, UPSERT and POST retries.",
+    "find_regression_case": "Get data-only regression tests (inputs and expected outputs or rejection) before shipping a fix. Covers APIs, JSON, SQL, CSV, spreadsheets, citations, pricing, calendars and more. Use /v1/regressions for the catalog.",
     "find_counterexample": "Challenge a specific assumption with one failing input and its expected behavior. Use for edge cases, not general documentation.",
     "find_verified_solution": "Get a tested fix, scope limits and evidence URL for a supported failure without downloading all test inputs.",
     "find_similar_failure": "Match a symptom to known failure modes, returning candidate IDs and scope before choosing a test.",
@@ -25,6 +27,30 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "retry-after": (r"\b429\b|retry[- ]after|限流", r"retry[- ]after|delay|header|wait|date|等多久|日期|秒数|延迟"),
+    "empty-response": (r"\b204\b|no content|空响应|空正文", r"expecting value|json|decode|response|解析"),
+    "json-lines": (r"jsonl\b|ndjson|json lines|每行.{0,6}json|json\.loads|逐行.{0,5}json", r"extra data|line \d+|bad line|invalid line|坏行|多行|哪一行"),
+    "merge-patch": (r"\bpatch\b|合并补丁|rfc ?7396", r"null|merge.patch|missing field|删除|缺失"),
+    "sql-exclude": (r"\bnot\s+in\b|anti.join|排除|not exists", r"null|空值|子查询|返回零行"),
+    "sql-latest": (r"\bsql(?:ite)?\b|row_number|窗口函数", r"latest|tie[d ]|per group|每组|最新一行|时间相同"),
+    "local-day": (r"local day|local midnight|零点|午夜|自然日|按天统计|一天", r"\bdst\b|new york|daylight saving|23 hours|25 hours|夏令时|纽约"),
+    "large-id": (r"json|javascript|js\b|前端", r"safe.integer|large integer|bigint|precision|末位|大整数|精度"),
+    "excel-id": (r"excel|power query", r"leading zero|zero.padd|前导零|邮编|postal code|zip code|开头的零|首位零"),
+    "csv-shape": (r"csv|dictreader", r"identical (?:names|headers)|duplicate (?:column|header)|uneven|ragged|missing column|extra column|表头重复|重复列|同名列|列数"),
+    "ics-end": (r"\bics\b|icalendar|dtend|vevent", r"all.day|dtend|少一天|全天|结束日期"),
+    "mail-body": (r"email|mail|mime|multipart|get_body|邮件", r"attachment|alternative|plain text|html|纯文本|正文|附件"),
+    "markdown-table": (r"markdown|gfm|表格", r"\bpipe|vertical bar|竖线|错列"),
+    "pooled-rate": (r"conversion rate|percentage|转化率|百分比", r"overall|weighted|average|denominator|平均|分母|总体|汇总"),
+    "doi-key": (r"\bdoi\b", r"dedup|citation|case.insensitive|same article|normalize|bibliograph|去重|大小写|归一"),
+    "page-quote": (r"pdf|citation|论文|引文", r"\bquote|quotation|page number|page reference|页码|逐字|引用定位"),
+    "unit-price": (r"\bkg\b|per kilo|per gram|公斤|千克|克重|每克", r"price|cost|shipping|pack|价格|单价|邮费|运费|比价"),
+    "hotel-total": (r"hotel|lodging|airbnb|check.out date|checkout date|酒店|民宿", r"nightly|nights|cleaning fee|stay total|总价|清洁费|几晚"),
+    "asof": (r"\bas[ -]?of\b|future data|last published|backward lookup|历史报价|未来数据", r"lookup|timestamp|price|quote|时间|对齐|报价"),
+    "offer-sku": (r"\bsku\b|productgroup", r"offer|stock|in.?stock|有货|变体|variant|库存|规格|最低价"),
+    "calendar-gap": (r"calendar|freebusy|appointments|busy intervals|日历|忙碌", r"free time|free slot|availability|overlap|merge|空闲|重叠|合并"),
+    "epoch-unit": (r"timestamp|unix|epoch|时间戳", r"milliseconds?|\bms\b|out of range|毫秒|越界"),
+    "grading": (r"isclose|float|浮点|判题", r"near zero|tolerance|abs_tol|1e-\d+|rel_tol|接近零|相对误差|绝对误差"),
+    "query-param": (r"urllib|query param|query string|parse_qsl|查询参数", r"repeated|duplicate|blank|empty|no value|multiple values|重复键|空值|多值"),
     "json-output": (r"json(?![l5])|模型输出", r"fenc|markdown|backtick|brace|duplicate key|llm|围栏|代码块|反引号|括号|重复键|大模型"),
     "reconcile": (r"join|连接|关联", r"gmv|sum\b|total|revenue|order|double|duplicate|重复|金额|订单|汇总"),
     "checkpoint": (r"paginat|cursor|checkpoint|分页|游标|断点", r"stale|replay|restart|recover|crash|resume|sync|中断|重放|重跑|同步|覆盖"),
@@ -38,9 +64,17 @@ RULES = {
 
 def matches(query):
     q = unicodedata.normalize("NFKC", query).strip().lower()
-    if re.search(r"json5|jsonl|ndjson|postgres|mysql|react\b|kubernetes|merge_asof", q):
+    if re.search(r"json5|postgres|mysql|react\b|kubernetes|merge_asof", q):
         return []
-    return [k for k, terms in RULES.items() if all(re.search(t, q, re.ASCII) for t in terms)]
+    # JSON Lines and single-document extraction have different contracts.
+    hits = [k for k, terms in RULES.items() if all(re.search(t, q, re.ASCII) for t in terms)]
+    if re.search(r"jsonl|ndjson",q) and "json-output" in hits:
+        hits.remove("json-output")
+    if "sql-exclude" in hits and not re.search(r"sql|subquery|not in|not exists|anti.join|子查询", q):
+        hits.remove("sql-exclude")
+    if "sql-exclude" in hits and "sqlite-null" in hits and "upsert" not in q:
+        hits.remove("sqlite-null")
+    return hits
 
 
 def card(key, version=None):

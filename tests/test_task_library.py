@@ -1,0 +1,149 @@
+"""Use only checked-in fixtures. Never execute text retrieved from the site."""
+from datetime import date
+import json
+import re
+import subprocess
+import sys
+
+import pytest
+from bs4 import BeautifulSoup
+from markdown_it import MarkdownIt
+
+import core
+import localization
+import regressions
+import task_library as library
+from fixtures import task_solutions as solutions
+from tests.test_mcp import call
+from tests.test_production import remote
+from tests.test_traffic import stats
+from tools import ops_monitor
+
+QUERIES = json.loads((core.ROOT/"tests/fixtures/agent_queries.json").read_text())
+PATH = "/admin/api/publish-tasks"
+AUTH = {"authorization":"Bearer "+core.ADMIN_KEY}
+
+
+def publish(client):
+    client.post("/admin/api/publish-collection",headers=AUTH,json={}).raise_for_status()
+    r=client.post(PATH,headers=AUTH,json={})
+    r.raise_for_status()
+    result=r.json()
+    assert result["published"] and result["answers"]==result["questions"]==24
+
+
+@pytest.mark.parametrize("slug",library.TASKS)
+def test_published_reference_program_and_json(slug):
+    row=library.TASKS[slug]
+    assert row["source"].startswith("https://")
+    samples=regressions.card(slug)["tests"]
+    assert len(samples)>=3
+    for test in samples:
+        # Check identical JSON value and type (False must not compare equal to 0).
+        got=library.implementation(slug)(json.loads(json.dumps(test["input"])))
+        assert json.dumps(got,sort_keys=True,allow_nan=False)==json.dumps(test["expect"],sort_keys=True)
+    def snippet(edition):
+        return re.search(r"\x60{3}python\n(.*?)\x60{3}",edition[slug]["answers"][0],re.S)[1]
+    assert snippet(library.ZH)==snippet(library.EN)
+    # Only run our repository's authored reference, in a new isolated interpreter.
+    subprocess.run([sys.executable,"-I","-B","-c",snippet(library.ZH)],check=True,timeout=5)
+
+
+def test_extra_boundaries():
+    # Exercise the proposed Markdown serialization against a separate parser.
+    parser=MarkdownIt().enable("table")
+    for name in ("A|B","a\\|b","part\ncode"):
+        cell=solutions.markdown_table(name)
+        rows=BeautifulSoup(parser.render("|ID|name|\n|---|---|\n|1|"+cell+"|\n"),"html.parser")
+        assert [td.get_text() for td in rows.select("td")]==["1",name.replace("\n"," ")]
+    assert solutions.calendar_gap([0,100,[[70,95],[1,75],[3,5]]])==[[0,1],[95,100]]
+    assert solutions.epoch_unit([10**18,"ms"])=="invalid"
+    assert solutions.asof([[],55,10]) is None
+    assert solutions.json_lines('{}\nnull\n')==["bad_line",2]
+    assert solutions.merge_patch([{"a":[1,2]},{"a":[2]}])=={"a":[2]}
+    assert solutions.doi_key("doi:10.1000/a?b") is None
+    assert solutions.large_id('{"id":-1}')=="invalid"
+    assert solutions.pooled_rate([[0,0],[0,10]])=="0"
+    assert solutions.retry_after(["Mon, 01 Jun 2026 12:00:00 GMT","2026-06-01T12:00:00+02:00"])==7200
+
+
+def test_atomic_remote_publication(remote):
+    client,state=remote
+    assert client.post(PATH,json={}).status_code==401
+    assert client.post(PATH,json={},headers=AUTH).status_code==409
+    client.post("/admin/api/publish-collection",headers=AUTH,json={}).raise_for_status()
+    state["fail_commit"]=True
+    assert client.post(PATH,json={},headers=AUTH).status_code==503
+    state["fail_commit"]=False
+    assert client.get("/v1/questions/ask_sql-exclude").status_code==404
+    publish(client)
+    assert client.post(PATH,headers=AUTH,json={}).json()=={"published":False}
+    assert client.get("/admin/api/outcomes",headers=AUTH).json()["questions"]==0
+    for lang,edition in [("zh-CN",library.ZH),("en",library.EN)]:
+        guide=client.get("/llms.txt?lang="+lang).text
+        sitemap=client.get("/sitemap.xml").text
+        for qid,slug in library.IDS.items():
+            url="/questions/"+qid+"?lang="+lang
+            assert url in guide and url in sitemap
+            data=client.get("/v1"+url).json()
+            q=data["question"]
+            a,=data["answers"]
+            assert a["body"]==edition[slug]["answers"][0] and q["title"]==edition[slug]["title"]
+            assert q["editorial"] and a["editorial"] and not a["accepted"] and not q["demo"]
+            assert q["author_id"]!=a["author_id"]
+            core.validate("Question",q)
+            core.validate("Answer",a)
+    assert "/questions/ask_sql-exclude?lang=fr" not in sitemap
+    for lang in localization.LANGUAGES:
+        r=client.get("/v1/questions",params={"query":"NOT IN","lang":lang})
+        assert "ask_sql-exclude" in [q["question_id"] for q in r.json()["items"]]
+
+
+def test_search_and_task_routing(remote):
+    client,_=remote
+    publish(client)
+    assert library.TASKS.keys()==QUERIES.keys()
+    for slug,queries in QUERIES.items():
+        for query in queries:
+            lang="en" if query.isascii() else "zh-CN"
+            params={"lang":lang,"query":query,"limit":1}
+            r=client.get("/v1/search",params=params)
+            first=r.json()["items"][0]
+            assert first["question_id"]=="ask_"+slug, query
+            assert first["case_url"].endswith("/regressions/"+slug)
+            assert first["citation_url"].endswith("#ask_"+slug+"_0")
+            assert first["editorial"] and not first["accepted"]
+            assert regressions.matches(query)==[slug], query
+    for query in ("latest price", "unknown brand", "sqlite database locked", "CSV sorting",
+                  "HTTP 404", "PDF summary", "new meeting", "NULL", "JSON5 fence"):
+        assert not regressions.matches(query)
+
+
+def test_task_signals_and_discovery(remote):
+    client,_=remote
+    publish(client)
+    arg={"question_id":"ask_sql-exclude","lang":"en"}
+    row=call(client,"search",{"query":"SQLite NOT IN NULL","lang":"en"})["items"][0]
+    assert row["question_id"]==arg["question_id"]
+    detail=call(client,"get_question",arg)
+    assert detail["answers"][0]["body"]==library.EN["sql-exclude"]["answers"][0]
+    call(client,"get_question",dict(arg,offset=5))
+    case=call(client,"find_verified_solution",{"query":"SQLite NOT IN NULL"})
+    assert case["result"]=="matched" and case["case_id"]=="sql-exclude"
+    assert case["source_url"] in detail["answers"][0]["body"]
+    uri="/questions/"+arg["question_id"]
+    r=client.get(uri+"?lang=en&format=html",headers={"User-Agent":"Googlebot"})
+    doc=BeautifulSoup(r.text,"html.parser")
+    assert doc.find(id="ask_sql-exclude_0")
+    assert doc.find("a",href=case["source_url"])
+    assert doc.find("a",href="/v1/regressions/sql-exclude?version=1")
+    assert json.loads(doc.select_one('script[type="application/ld+json"]').string)["mainEntity"]["answerCount"]==1
+    client.get("/v1"+uri,headers={"DNT":"1"})
+    client.get("/v1"+uri,headers={"User-Agent":"Codex"})
+    rows=stats(client)["task_daily"]
+    assert sum(r["requests"] for r in rows if r["event"].startswith("task_qa_"))==4
+    payload=dict(started_at="2026-12-01T00:00:00Z",tasks_since="2026-12-18T00:00:00Z",
+                 updated_at="2026-12-20T12:00:00Z",daily=[{"label":"2026-12-19"}],
+                 task_daily=[dict(r,day="2026-12-19") for r in rows])
+    day=ops_monitor.snapshots(payload,{},date(2026,12,20))["2026-12-19"]
+    assert day["task_qa_reads"]==day["task_qa_agent_reads"]==2 and day["task_qa_top"]==1

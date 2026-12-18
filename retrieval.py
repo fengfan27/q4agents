@@ -6,6 +6,10 @@ import re
 import sqlite3
 import unicodedata
 
+import task_library
+import regressions
+import localization as loc
+
 # Keep C++ and C# distinct from C. Dots/underscores delimit identifiers.
 _TOKEN = re.compile(r"([\u3400-\u9fff\U00020000-\U000323af]+)|[^\W_]+(?:\+\+|#)?")
 _FILLER = re.compile(
@@ -191,10 +195,16 @@ def search(c: sqlite3.Connection, query: str, limit: int = 10, *, translations=N
     if not q.terms or limit <= 0:
         return []
 
+    # Match an identified task even across languages. A rule is supporting
+    # evidence, never a substitute for a specific conflicting diagnostic.
+    tasks = set(regressions.matches(query)) & task_library.TASKS.keys()
     hits = []
     for qid, rows in groupby(c.execute(_PUBLIC), key=lambda row: row[0]):
         count = 0
-        localized = translations["qa"].get(qid.removeprefix("ask_")) if translations else None
+        # Index both authored languages independently of the interface language.
+        localized = task_library.EN.get(task_library.IDS.get(qid))
+        if not localized and translations:
+            localized = loc.qa_entry(translations, qid.removeprefix("ask_"))
         best = None
         for _, title, question, tags, demo, editorial, aid, answer, accepted in rows:
             if aid is None:
@@ -210,15 +220,20 @@ def search(c: sqlite3.Connection, query: str, limit: int = 10, *, translations=N
                 best = (rank, aid, answer, found)
 
         if localized and editorial:
-            title += " " + localized["title"]
-            question += " " + localized["body"]
-        score, matched = _question_match(q, title, json.loads(tags), question)
+            indexed_title = title + " " + localized["title"]
+            indexed_body = question + " " + localized["body"]
+        else:
+            indexed_title, indexed_body = title, question
+        score, matched = _question_match(q, indexed_title, json.loads(tags), indexed_body)
         aid, accepted, excerpt = None, False, question
         if best is not None:
             (_, _, weight, accepted), aid, excerpt, answer_hits = best
             score += 1.2 * weight
             matched.update(answer_hits)
-        if not q.relevant(matched):
+        recognized = editorial and task_library.IDS.get(qid) in tasks
+        if recognized and not (q.diagnostics - matched):
+            score += 7
+        elif not q.relevant(matched):
             continue
         score *= (0.5 + 0.5 * len(matched) / len(q.terms)) * (1.08 if accepted else 1)
         hits.append({**({"editorial": True} if editorial else {}), "question_id": qid, "title": title, "answer_id": aid,

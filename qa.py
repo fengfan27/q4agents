@@ -6,6 +6,7 @@ import unicodedata
 from fastapi import APIRouter, Depends, Request
 
 import localization as loc
+import task_library
 from core import agent, audit, body, db, fail, finish, now, paginate, uid
 
 router = APIRouter()
@@ -196,9 +197,10 @@ def questions(c, query="", status="all", tag="", *, translations=None):
             continue
         if query and item["question_id"] not in hits:
             fields = (item["title"], item["body"], *item["tags"])
-            if translations and item.get("editorial"):
-                entry = translations["qa"][item["question_id"].removeprefix("ask_")]
-                fields += (entry["title"], entry["body"], *entry["answers"])
+            if item.get("editorial") and (translations or item["question_id"] in task_library.IDS):
+                entry = loc.qa_entry(translations or loc.PACKS["en"], item["question_id"].removeprefix("ask_"))
+                if entry:
+                    fields += (entry["title"], entry["body"], *entry["answers"])
             if not any(query in _fold(text) for text in fields):
                 continue
         result.append(item)
@@ -226,6 +228,7 @@ def list_questions(request: Request, query: str = "", status: str = "all", tag: 
 def get_question(request: Request, question_id: str, c=Depends(db)):
     d = loc.pack(request)
     data = detail(c, question_id)
+    task_library.mark(request,question_id,"task_qa_page" if request.url.path.startswith("/questions/") else "task_qa_api")
     return {"question":loc.editorial_question(data["question"],d),
             "answers":[loc.editorial_question(a,d) for a in data["answers"]]}
 

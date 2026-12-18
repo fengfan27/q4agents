@@ -1,0 +1,1421 @@
+{
+  "retry-after": {
+    "tags": [
+      "HTTP",
+      "429",
+      "Retry-After",
+      "Python"
+    ],
+    "zh": {
+      "title": "HTTP 429 的 Retry-After 是日期，重试队列该等几秒？",
+      "question": "同步只读 API 时，Retry-After 有时是秒数，有时是 GMT 日期。给定接收时刻和响应头，如何算最早重试延迟，避免提前发请求？",
+      "answer": "纯数字按秒数处理。对标准 IMF-fixdate，用服务端目标时间减去当前 UTC 时刻，向上取整，负值归零。下例只接收现代 GMT 格式和 UTC 感知时刻。无效或超预算时另行退避或延期，不能把超预算截短后提前重发。写请求另核对幂等性。"
+    },
+    "en": {
+      "title": "HTTP 429 Retry-After header as a date or delay in seconds",
+      "question": "My read-only API sync gets throttled. How long should a scheduled retry wait given [header, receipt time]?",
+      "answer": "Use integer seconds directly. For IMF-fixdate subtract the aware receipt time, round up and clamp past dates to zero. Defer work if the wait exceeds the budget. On an invalid header use a bounded fallback policy."
+    },
+    "scope": "Read-only requests. Modern GMT format or ASCII seconds and an aware ISO receipt time. Assumes synchronized clocks.",
+    "assumption": "The header always parses as an integer.",
+    "failure": "An HTTP date can schedule a retry later than the client backoff.",
+    "source": "https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3",
+    "tests": [
+      {
+        "input": [
+          "Wed, 21 Oct 2015 07:28:00 GMT",
+          "2015-10-21T07:27:58.100+00:00"
+        ],
+        "expect": 2
+      },
+      {
+        "input": [
+          "120",
+          "2025-01-01T12:00:00Z"
+        ],
+        "expect": 120
+      },
+      {
+        "input": [
+          "Wed, 21 Oct 2015 07:28:00 GMT",
+          "2015-10-21T08:00:00Z"
+        ],
+        "expect": 0
+      },
+      {
+        "input": [
+          "-3",
+          "2015-10-21T08:00:00Z"
+        ],
+        "expect": "invalid"
+      }
+    ]
+  },
+  "empty-response": {
+    "tags": [
+      "HTTP",
+      "JSON",
+      "Python",
+      "JSONDecodeError"
+    ],
+    "zh": {
+      "title": "API 返回 204，为什么解析 JSON 报 Expecting value？",
+      "question": "调用接口后执行 response.json()，得到 JSONDecodeError: Expecting value: line 1 column 1 (char 0)。204、200 空响应和 JSON null 应怎样区分？",
+      "answer": "先看 HTTP 状态。204 没有响应内容，应跳过解析。约定返回 JSON 的 200 如果只有空白，应报告缺失；正文 null 是合法 JSON。示例限普通 200/204 和已解码文本，用 Python 默认解析器区分状态，不校验业务字段。"
+    },
+    "en": {
+      "title": "JSONDecodeError: Expecting value at line 1 column 1 after HTTP 204",
+      "question": "How do I distinguish no content, an empty 200 response, malformed JSON and a JSON null in [status, text]?",
+      "answer": "Branch on status before decoding. Skip 204, flag an empty 200 when the API promises JSON and distinguish parsed null from a missing body."
+    },
+    "scope": "Only 200 and 204 with decoded text. Python default JSON semantics, no schema validation.",
+    "assumption": "All successful responses contain JSON.",
+    "failure": "A 204 has no content, while the four characters null form a valid JSON value.",
+    "source": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.5",
+    "tests": [
+      {
+        "input": [
+          204,
+          ""
+        ],
+        "expect": "no_content"
+      },
+      {
+        "input": [
+          200,
+          "  "
+        ],
+        "expect": "missing"
+      },
+      {
+        "input": [
+          200,
+          "null"
+        ],
+        "expect": [
+          "value",
+          null
+        ]
+      },
+      {
+        "input": [
+          200,
+          "<html>"
+        ],
+        "expect": "malformed"
+      }
+    ]
+  },
+  "json-lines": {
+    "tags": [
+      "NDJSON",
+      "JSONL",
+      "Python",
+      "JSONDecodeError"
+    ],
+    "zh": {
+      "title": "json.loads 报 Extra data，如何读取 JSONL 并定位损坏行？",
+      "question": "日志导出为每行一个对象，整文件解析时报 JSONDecodeError: Extra data: line 2。希望遇到坏行能报物理行号，不静默丢数据。",
+      "answer": "按 LF 分行，逐行解析并要求每条都是对象。末尾一个换行只是行结束符，中间空行要报告。以下是严格对象流约定，支持 CRLF，拒绝 Python 默认允许的 NaN。大文件可改用逐行迭代，错误行进入隔离队列。"
+    },
+    "en": {
+      "title": "Python json.loads Extra data on line 2 of a JSONL or NDJSON export",
+      "question": "Validate a text export of one JSON object per line. Return the first invalid physical line number or the object count.",
+      "answer": "Decode one line at a time and require objects. Preserve physical line numbering, reject blank records and ignore only the final line terminator. Stream large files instead of loading the entire export."
+    },
+    "scope": "UTF-8 already decoded, LF or CRLF, no BOM. Object-only policy, finite JSON syntax, no duplicate-key checks.",
+    "assumption": "A JSON Lines file is a single JSON array.",
+    "failure": "Two valid adjacent records fail a whole-file JSON decode.",
+    "source": "https://jsonlines.org/",
+    "tests": [
+      {
+        "input": "{\"a\":1}\n{\"b\":2}\n",
+        "expect": [
+          "ok",
+          2
+        ]
+      },
+      {
+        "input": "{}\n\n{}",
+        "expect": [
+          "bad_line",
+          2
+        ]
+      },
+      {
+        "input": "{}\r\n{\"v\":NaN}",
+        "expect": [
+          "bad_line",
+          2
+        ]
+      },
+      {
+        "input": "[]",
+        "expect": [
+          "bad_line",
+          1
+        ]
+      }
+    ]
+  },
+  "merge-patch": {
+    "tags": [
+      "JSON",
+      "PATCH",
+      "RFC7396",
+      "API"
+    ],
+    "zh": {
+      "title": "JSON Merge Patch 中缺失字段、null 和空数组分别做什么？",
+      "question": "用户只想删除资料里的一个子字段。若 API 支持 application/merge-patch+json，如何预演 PATCH 并保留未指定字段？",
+      "answer": "按 RFC 7396 递归处理对象。省略的成员保留，成员值 null 表示删除，数组整体替换。根级非对象直接替换整个文档。若需要把成员设置成 JSON null，需改用能表达这一操作的协议。下面只计算本地预期结果。"
+    },
+    "en": {
+      "title": "JSON Merge Patch missing field vs null and array replacement",
+      "question": "Preview a partial profile update with [original, patch]. Which nested values survive?",
+      "answer": "For object patches recurse, remove members whose patch value is null and leave omitted members alone. A non-object patch replaces the whole target. Use a different contract to store a literal null member."
+    },
+    "scope": "RFC 7396 application/merge-patch+json on parsed values. A local preview, no HTTP writes.",
+    "assumption": "PATCH always merges arrays and assigns null.",
+    "failure": "Null removes an object member. An empty array replaces the entire previous list.",
+    "source": "https://www.rfc-editor.org/rfc/rfc7396.html#section-2",
+    "tests": [
+      {
+        "input": [
+          {
+            "p": {
+              "a": 1,
+              "b": 2
+            },
+            "x": [
+              1,
+              2
+            ]
+          },
+          {
+            "p": {
+              "a": null
+            },
+            "x": []
+          }
+        ],
+        "expect": {
+          "p": {
+            "b": 2
+          },
+          "x": []
+        }
+      },
+      {
+        "input": [
+          {
+            "x": 1
+          },
+          null
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          1,
+          {
+            "a": null,
+            "b": 0
+          }
+        ],
+        "expect": {
+          "b": 0
+        }
+      }
+    ]
+  },
+  "sql-exclude": {
+    "tags": [
+      "SQLite",
+      "SQL",
+      "NULL",
+      "NOT-EXISTS"
+    ],
+    "zh": {
+      "title": "SQLite 的 NOT IN 子查询含 NULL，为什么排除名单后零行？",
+      "question": "要从非空客户编号中排除退款客户，退款表混入 NULL 后，原本应保留的客户也消失了。如何让未知编号不参与匹配？",
+      "answer": "用相关 NOT EXISTS 配合等值条件。对未命中项，NOT IN 的右侧若有 NULL，结果可能是 UNKNOWN，WHERE 会将其丢弃。示例假定左侧是唯一非空整数，右侧可重复、可空。左侧也可空时先指定保留规则。"
+    },
+    "en": {
+      "title": "SQLite NOT IN returns zero rows when a subquery contains NULL",
+      "question": "Exclude customers with refunds. Input contains [customer IDs, refund IDs], with missing refund identifiers.",
+      "answer": "Use a correlated NOT EXISTS with equality. A NULL on the right of NOT IN can turn a non-match into UNKNOWN, which WHERE drops. Decide explicitly what to do with missing left keys."
+    },
+    "scope": "SQLite. Unique non-null integer customer IDs. Duplicate or null refund IDs are allowed.",
+    "assumption": "A NULL on the right is ignored by NOT IN.",
+    "failure": "A nonmatching ID disappears under three-valued logic.",
+    "source": "https://www.sqlite.org/lang_expr.html#the_in_and_not_in_operators",
+    "tests": [
+      {
+        "input": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            null
+          ]
+        ],
+        "expect": [
+          1
+        ]
+      },
+      {
+        "input": [
+          [
+            3,
+            1
+          ],
+          []
+        ],
+        "expect": [
+          1,
+          3
+        ]
+      },
+      {
+        "input": [
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "expect": [
+          2
+        ]
+      }
+    ]
+  },
+  "sql-latest": {
+    "tags": [
+      "SQLite",
+      "SQL",
+      "ROW_NUMBER",
+      "dedup"
+    ],
+    "zh": {
+      "title": "SQL 每组取最新一行，时间戳相同如何稳定去重？",
+      "question": "从客户事件表导出最新状态。[客户, 时间戳, 事件号, 状态] 中两个事件时间相同，MAX 时间再 JOIN 会得到两行。需要每个客户恰好一行。",
+      "answer": "用 ROW_NUMBER() 按客户分区，再按时间、事件号依次降序，最后只取第 1 行。仅在业务约定较大事件号优先时这样解平局。这里时间戳和事件号均为非空整数，客户内事件号唯一。"
+    },
+    "en": {
+      "title": "SQL latest row per customer with tied timestamps in SQLite",
+      "question": "Export one status per customer from [customer, timestamp, event ID, status] rows. Joining to MAX(timestamp) yields duplicates.",
+      "answer": "Partition ROW_NUMBER by customer. Sort descending by timestamp and then event ID before selecting row one. Use the larger ID only when that is the agreed tie rule."
+    },
+    "scope": "SQLite with window functions. Non-null integer timestamps and unique integer event IDs per customer. Text customer IDs.",
+    "assumption": "The latest timestamp identifies exactly one event.",
+    "failure": "A tie returns multiple records or an arbitrary status without a total ordering.",
+    "source": "https://www.sqlite.org/windowfunctions.html",
+    "tests": [
+      {
+        "input": [
+          [
+            "A",
+            10,
+            1,
+            "new"
+          ],
+          [
+            "A",
+            10,
+            2,
+            "sent"
+          ]
+        ],
+        "expect": [
+          [
+            "A",
+            "sent"
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "B",
+            8,
+            1,
+            "ok"
+          ],
+          [
+            "A",
+            2,
+            3,
+            "old"
+          ],
+          [
+            "A",
+            3,
+            1,
+            "ok"
+          ]
+        ],
+        "expect": [
+          [
+            "A",
+            "ok"
+          ],
+          [
+            "B",
+            "ok"
+          ]
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      }
+    ]
+  },
+  "local-day": {
+    "tags": [
+      "Python",
+      "zoneinfo",
+      "UTC",
+      "DST"
+    ],
+    "zh": {
+      "title": "按纽约自然日统计 UTC 事件，夏令时切换日为什么不是 24 小时？",
+      "question": "报表要统计纽约某日内的 UTC 事件。若起点固定加 24 小时，春季会多算一小时，秋季会漏掉一小时。",
+      "answer": "分别构造纽约当天和次日的本地零点，再各自转 UTC。查询使用半开区间 start <= t < end。这里针对现代纽约规则，返回 UTC 起止时刻和小时数。其他时区可能有零点跳变，需另行判断。"
+    },
+    "en": {
+      "title": "UTC range for a New York local day lasting 23 or 25 hours",
+      "question": "Build UTC boundaries for a daily event report. Why does adding 24 hours drift across daylight saving changes?",
+      "answer": "Convert both local midnights separately to UTC. Filter with start <= timestamp < end, then subtract in UTC for elapsed hours."
+    },
+    "scope": "Modern America/New_York dates with installed IANA data. Other zones may have ambiguous or missing midnights.",
+    "assumption": "Every local day is exactly 86400 seconds.",
+    "failure": "A fixed window includes events from tomorrow in spring or misses an hour in fall.",
+    "source": "https://docs.python.org/3.12/library/zoneinfo.html",
+    "tests": [
+      {
+        "input": "2025-03-09",
+        "expect": [
+          "2025-03-09T05:00:00+00:00",
+          "2025-03-10T04:00:00+00:00",
+          23
+        ]
+      },
+      {
+        "input": "2025-11-02",
+        "expect": [
+          "2025-11-02T04:00:00+00:00",
+          "2025-11-03T05:00:00+00:00",
+          25
+        ]
+      },
+      {
+        "input": "2025-01-01",
+        "expect": [
+          "2025-01-01T05:00:00+00:00",
+          "2025-01-02T05:00:00+00:00",
+          24
+        ]
+      }
+    ]
+  },
+  "large-id": {
+    "tags": [
+      "JSON",
+      "JavaScript",
+      "Python",
+      "integer"
+    ],
+    "zh": {
+      "title": "JavaScript JSON.parse 后大整数订单号末位变了，怎么保真？",
+      "question": "后端给出 9007199254740993，前端用 Number 读出 9007199254740992。怎样在导出 JSON 时保护订单号，又不把数量也变成字符串？",
+      "answer": "在有精确原始值的上游，把 ID 字段作为十进制字符串传输。示例输入为原始 JSON 文本，Python 从整数词法精确读入，只转换 id，拒绝浮点、布尔和负数。若上游已经舍入，必须回源。原始前导零要从一开始就用字符串。"
+    },
+    "en": {
+      "title": "JavaScript JSON.parse loses precision for large integer order IDs",
+      "question": "Send an exact order ID to a JavaScript client without changing numeric quantities. Input is the original JSON object text.",
+      "answer": "Convert the ID alone to a decimal string upstream while the original integer is exact. Reject floats and booleans. A rounded Number cannot recover lost digits. Keep zero-padded identifiers as strings throughout."
+    },
+    "scope": "Python parses a raw JSON object with one nonnegative integer or ASCII digit-string id. Other numbers must independently be safe.",
+    "assumption": "Converting a rounded JavaScript Number to a string restores the ID.",
+    "failure": "Adjacent integers beyond the safe range can decode to the same Number.",
+    "source": "https://www.rfc-editor.org/rfc/rfc8259.html#section-6",
+    "tests": [
+      {
+        "input": "{\"id\":9007199254740993,\"qty\":2}",
+        "expect": {
+          "id": "9007199254740993",
+          "qty": 2
+        }
+      },
+      {
+        "input": "{\"id\":\"0018\"}",
+        "expect": {
+          "id": "0018"
+        }
+      },
+      {
+        "input": "{\"id\":true}",
+        "expect": "invalid"
+      },
+      {
+        "input": "{\"id\":1.0}",
+        "expect": "invalid"
+      }
+    ]
+  },
+  "excel-id": {
+    "tags": [
+      "Excel",
+      "CSV",
+      "Python",
+      "PowerQuery"
+    ],
+    "zh": {
+      "title": "Excel 打开 CSV 后编号前导零丢失，导入前怎样验收？",
+      "question": "仓库编码必须是 6 位数字。CSV 中 001234 和 1234 是不同的输入。用双引号包住字段后，Excel 自动识别仍可能改变它。",
+      "answer": "从原始 CSV 通过 Excel 的“从文本/CSV”进入转换步骤，在自动类型转换之前把编号列设为文本，删除会先转成数字的步骤。示例逐行检查唯一 id 列是否为 6 个 ASCII 数字，输出不合格的数据记录序号。不要凭空补零，已丢位时回查原文件。"
+    },
+    "en": {
+      "title": "Excel CSV import drops leading zeros in identifier columns",
+      "question": "Check a CSV before loading six-digit warehouse IDs. Quoting fields alone does not guarantee text typing in Excel.",
+      "answer": "Use From Text/CSV and transform the ID column as text before numeric type inference can strip zeros. Remove any earlier numeric conversion. Audit the original file for malformed IDs and report data row numbers starting at one."
+    },
+    "scope": "Decoded comma CSV with exactly one id header and well-formed rows. Tests cover the preflight check, not the Excel UI.",
+    "assumption": "CSV quotation fixes the spreadsheet column type.",
+    "failure": "A decimal-looking identifier may be converted to a number before formatting is applied.",
+    "source": "https://support.microsoft.com/en-us/office/keeping-leading-zeros-and-large-numbers-1bf7b935-36e1-4985-842f-5dfa51f85fe7",
+    "tests": [
+      {
+        "input": "id\n001234\n1234\n",
+        "expect": [
+          2
+        ]
+      },
+      {
+        "input": "id\n\"000000\"\n",
+        "expect": []
+      },
+      {
+        "input": "id\n１２３４５６\n1e0003\n",
+        "expect": [
+          1,
+          2
+        ]
+      }
+    ]
+  },
+  "csv-shape": {
+    "tags": [
+      "CSV",
+      "Python",
+      "DictReader"
+    ],
+    "zh": {
+      "title": "CSV 表头重复或列数不一致，DictReader 为什么会悄悄覆盖数据？",
+      "question": "批量合并报表前，想找出重复列名、漏列和多列。字段内可能有逗号和换行，按文本分割会误报。",
+      "answer": "先用 csv.reader 读逻辑记录，去掉表头两侧空白后检查空名和重名，再逐行检查宽度。重复键进入字典后早先的值会被覆盖。这里区分大小写，记录号包含表头，文件需先按 UTF-8-sig 解码去 BOM。"
+    },
+    "en": {
+      "title": "Python csv.DictReader overwrites duplicate column names and tolerates uneven rows",
+      "question": "Validate a report before building dictionaries. Quoted fields may contain commas or line breaks.",
+      "answer": "Read logical records with csv.reader first. Reject empty or duplicate trimmed headers and check width before constructing dictionaries. Record numbers include the header."
+    },
+    "scope": "Decoded comma CSV, no BOM. Case-sensitive trimmed header comparison. Detects structural issues only.",
+    "assumption": "A dictionary reader guarantees a rectangular table with unique headers.",
+    "failure": "Duplicate keys lose earlier cells. Missing and surplus cells can pass unnoticed.",
+    "source": "https://docs.python.org/3.12/library/csv.html#csv.DictReader",
+    "tests": [
+      {
+        "input": "id, id\n1,2",
+        "expect": "header"
+      },
+      {
+        "input": "a,b\n\"x,y\",1\nz",
+        "expect": [
+          "width",
+          3
+        ]
+      },
+      {
+        "input": "a,b\n\"x\ny\",1",
+        "expect": "ok"
+      },
+      {
+        "input": "a\n1,2",
+        "expect": [
+          "width",
+          2
+        ]
+      }
+    ]
+  },
+  "ics-end": {
+    "tags": [
+      "iCalendar",
+      "ICS",
+      "DTEND",
+      "Python"
+    ],
+    "zh": {
+      "title": "ICS 全天事件导入后少了一天，DTEND 应该填哪天？",
+      "question": "用户要 12 月 31 日至 1 月 2 日三天全天休假。如何将包含首尾的日期范围写成 iCalendar 事件日期行？",
+      "answer": "对 VEVENT 的 DATE 值，DTSTART 包含起点，DTEND 不包含终点。把用户给的最后一天加一个自然日，两端都用 VALUE=DATE。不要附 Z 或把日期先转 UTC。下例只生成两个属性，完整日历另需事件标识等信息。"
+    },
+    "en": {
+      "title": "iCalendar all-day event ends one day early with DTEND",
+      "question": "Turn [first day, inclusive last day] into two date properties for an all-day VEVENT.",
+      "answer": "Use DATE for both properties. DTSTART includes the first day and DTEND excludes its date, so add one calendar day to the inclusive last day. Do not add a UTC suffix."
+    },
+    "scope": "Valid ISO dates in range, inclusive inputs. Only the two unfolded property lines, not a whole ICS file.",
+    "assumption": "DTEND is the last occupied day.",
+    "failure": "The final day is lost when the consumer treats DTEND as exclusive.",
+    "source": "https://www.rfc-editor.org/rfc/rfc5545.html#section-3.6.1",
+    "tests": [
+      {
+        "input": [
+          "2025-12-31",
+          "2026-01-02"
+        ],
+        "expect": [
+          "DTSTART;VALUE=DATE:20251231",
+          "DTEND;VALUE=DATE:20260103"
+        ]
+      },
+      {
+        "input": [
+          "2024-02-29",
+          "2024-02-29"
+        ],
+        "expect": [
+          "DTSTART;VALUE=DATE:20240229",
+          "DTEND;VALUE=DATE:20240301"
+        ]
+      },
+      {
+        "input": [
+          "2025-06-02",
+          "2025-06-01"
+        ],
+        "expect": "invalid"
+      }
+    ]
+  },
+  "mail-body": {
+    "tags": [
+      "email",
+      "MIME",
+      "Python",
+      "multipart"
+    ],
+    "zh": {
+      "title": "同一封 MIME 邮件里纯文本和 HTML 重复，如何提取正文并排除附件？",
+      "question": "汇总邮件时遍历所有 MIME 部分，正文出现两次，还把文本附件拼了进来。如何对常规 multipart/alternative 只选一个版本？",
+      "answer": "用标准策略解析，get_body 指定优先纯文本，再选 HTML，跳过明确标为附件的部分。输出类型和解码后的内容，HTML 仅当作不可信数据，不渲染或执行。畸形邮件和未按规范标注的附件需要单独判断。"
+    },
+    "en": {
+      "title": "Python email multipart/alternative extracts duplicate text and HTML plus attachments",
+      "question": "Select one body for a mail digest, preferring plain text. Do not append text attachments.",
+      "answer": "Use the standard email policy and get_body with a plain-first preference list. Return the subtype and decoded content. Treat HTML as untrusted text, never render or execute it here."
+    },
+    "scope": "Well-formed ASCII MIME source with correctly marked attachments. Does not remove quoted replies or sanitize HTML.",
+    "assumption": "All text parts should be concatenated.",
+    "failure": "Alternative parts repeat the message and text attachments pollute the summary.",
+    "source": "https://docs.python.org/3.12/library/email.message.html#email.message.EmailMessage.get_body",
+    "tests": [
+      {
+        "input": "Content-Type: multipart/alternative; boundary=x\n\n--x\nContent-Type: text/plain\n\nHello\n--x\nContent-Type: text/html\n\n<b>Hello</b>\n--x--\n",
+        "expect": [
+          "plain",
+          "Hello"
+        ]
+      },
+      {
+        "input": "Content-Type: text/html\n\n<b>Hi</b>",
+        "expect": [
+          "html",
+          "<b>Hi</b>"
+        ]
+      },
+      {
+        "input": "Content-Type: text/plain\nContent-Disposition: attachment\n\nreport",
+        "expect": null
+      }
+    ]
+  },
+  "markdown-table": {
+    "tags": [
+      "Markdown",
+      "GFM",
+      "Python"
+    ],
+    "zh": {
+      "title": "Markdown 表格内的竖线导致错列，怎么安全保留单元格文本？",
+      "question": "整理 GitHub 风格 Markdown 表格，型号 A|B 被拆成两列，原文还可能带反斜杠。只想保留可见的单行纯文本。",
+      "answer": "对 GFM 表格，先转义原有反斜杠，再转义竖线；反过来会把新加的转义符也加倍。例子将换行压成空格，处理的是受限纯文本，不适用于富文本或任意 HTML。"
+    },
+    "en": {
+      "title": "Escape a pipe character inside a GitHub Markdown table cell",
+      "question": "A product name contains a vertical bar or backslash. How can I keep it in a single GFM column?",
+      "answer": "Escape existing backslashes first, then pipes. Replace line breaks with spaces for a single physical row. Check column counts with a table-aware renderer."
+    },
+    "scope": "GFM table cells with simple text, pipes, backslashes and newlines. Not a general Markdown or HTML sanitizer.",
+    "assumption": "Putting the raw value between table separators preserves it.",
+    "failure": "An unescaped pipe starts another column.",
+    "source": "https://github.github.com/gfm/#tables-extension-",
+    "tests": [
+      {
+        "input": "A|B",
+        "expect": "A\\|B"
+      },
+      {
+        "input": "a\\|b",
+        "expect": "a\\\\\\|b"
+      },
+      {
+        "input": "one\r\ntwo",
+        "expect": "one two"
+      }
+    ]
+  },
+  "pooled-rate": {
+    "tags": [
+      "analytics",
+      "conversion",
+      "Python",
+      "ratio"
+    ],
+    "zh": {
+      "title": "各渠道转化率直接平均后偏高，总体转化率用哪个分母？",
+      "question": "日报里 A 渠道 1 人访问 1 人转化，B 渠道 99 人访问 0 人转化。为什么总体不是 50%？如何处理零分母？",
+      "answer": "对口径一致、相互不重叠的人群，先加转化人数和访问人数，再相除。示例为 1/100，不是平均两个百分比。零总分母返回未知。若同一人跨渠道出现，先按共同身份和归因窗口去重。输出是精确比例字符串。"
+    },
+    "en": {
+      "title": "Overall conversion rate across groups with different denominators",
+      "question": "Combine disjoint [converted, eligible] counts. One group is 1 of 1 and another is 0 of 99. Why is 50% misleading?",
+      "answer": "Divide total conversions by total eligible counts. Return an exact fraction string or null for no denominator. Deduplicate overlapping users first and use the same event and attribution window."
+    },
+    "scope": "Disjoint groups, common definition, integer counts. Not a model for averaging experiments or independent studies.",
+    "assumption": "Each group percentage has equal weight.",
+    "failure": "A one-person cohort can dominate a simple mean.",
+    "source": "https://docs.python.org/3.12/library/fractions.html",
+    "tests": [
+      {
+        "input": [
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            99
+          ]
+        ],
+        "expect": "1/100"
+      },
+      {
+        "input": [
+          [
+            0,
+            0
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          [
+            4,
+            3
+          ]
+        ],
+        "expect": "invalid"
+      },
+      {
+        "input": [
+          [
+            2,
+            4
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "expect": "1/2"
+      }
+    ]
+  },
+  "doi-key": {
+    "tags": [
+      "DOI",
+      "citations",
+      "Python"
+    ],
+    "zh": {
+      "title": "文献去重时，DOI 链接、doi: 前缀和大小写如何归一？",
+      "question": "两张文献清单分别保存 DOI 原文和 https://doi.org/ 链接。怎样合并同一标识符，同时保留后缀标点，不误并不同版本？",
+      "answer": "保留原始引用，另建比较键。对已提取的简单 ASCII DOI，去掉已知前缀并转小写，保留后缀中的点和括号。不要盲删末尾标点或合并不同 DOI。例子拒绝带参数、转义或非 ASCII 的输入，返回空值时交人工核对，不可把空值归为一组。"
+    },
+    "en": {
+      "title": "Deduplicate papers by DOI URL, prefix and ASCII case",
+      "question": "Merge two bibliographies where some identifiers use doi: and others use a resolver URL. Keep meaningful punctuation.",
+      "answer": "Keep the original citation and derive a comparison key by removing a known wrapper and folding ASCII case. Do not strip suffix punctuation or collapse different DOIs. Review null results separately."
+    },
+    "scope": "Already extracted simple ASCII names. No percent encoding, URL queries or fragments. This is not DOI validation or proof of publication.",
+    "assumption": "Stripping punctuation from the end of a URL always gives a DOI.",
+    "failure": "Parentheses or a trailing period can be part of the supplied identifier.",
+    "source": "https://www.doi.org/doi-handbook/DOI_Handbook_Final.pdf",
+    "tests": [
+      {
+        "input": "https://doi.org/10.1000/A(B).",
+        "expect": "10.1000/a(b)."
+      },
+      {
+        "input": "doi:10.1000/ABC",
+        "expect": "10.1000/abc"
+      },
+      {
+        "input": "10.1000/abc",
+        "expect": "10.1000/abc"
+      },
+      {
+        "input": "https://doi.org/10.1000/abc?ref=x",
+        "expect": null
+      }
+    ]
+  },
+  "page-quote": {
+    "tags": [
+      "PDF",
+      "citation",
+      "Python",
+      "provenance"
+    ],
+    "zh": {
+      "title": "论文逐字引用出现在多页，如何核对引文并准确标页码？",
+      "question": "PDF 按页提取文本后，摘要和正文出现同一句话。自动引注只返回第一个位置，可能指向错误段落。",
+      "answer": "按原始页文本逐页精确检索，输出所有 [文件页序号, 起始位置, 结束位置]。页序号从 1 开始，偏移按 Python 字符索引从 0 开始，右端不含。多处命中需比较上下文，零命中回看原件，不能将改写当原话。文件页序号和印刷页码分开记录。"
+    },
+    "en": {
+      "title": "Verify an exact PDF quote and locate duplicate page references",
+      "question": "Given [page texts, quote], report every matching span so the agent can check context before citing.",
+      "answer": "Search the unchanged extracted text on each page. Return one-based physical page numbers and zero-based half-open Python string offsets. Inspect context for multiple hits. Verify OCR and printed labels against the original."
+    },
+    "scope": "Nonempty literal within a single extracted page, including overlapping matches. No cross-page reconstruction or claim verification.",
+    "assumption": "The first match must support the claim.",
+    "failure": "A quote can recur in a header, abstract and body with different context.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#str.find",
+    "tests": [
+      {
+        "input": [
+          [
+            "A claim",
+            "No",
+            "claim"
+          ],
+          "claim"
+        ],
+        "expect": [
+          [
+            1,
+            2,
+            7
+          ],
+          [
+            3,
+            0,
+            5
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "a",
+            "b"
+          ],
+          "ab"
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            "aaa"
+          ],
+          "aa"
+        ],
+        "expect": [
+          [
+            1,
+            0,
+            2
+          ],
+          [
+            1,
+            1,
+            3
+          ]
+        ]
+      }
+    ]
+  },
+  "unit-price": {
+    "tags": [
+      "shopping",
+      "unit-price",
+      "Python"
+    ],
+    "zh": {
+      "title": "商品比价时，多包装、克和千克怎样折算成含运费的每公斤单价？",
+      "question": "比较同币种报价，输入依次为整单商品价、整单运费、包数、每包净重和单位。价格用分，重量为整数，如何避免把一次运费乘上包数？",
+      "answer": "先将每包净重统一到克，再乘包数。整单商品价只加一次运费，除以总重并换算为每公斤。返回每公斤多少分的精确分数，比较时按数值大小排序。只比较同币种、同税费口径和可替代的商品，不将体积直接当重量。"
+    },
+    "en": {
+      "title": "Compare multipack prices per kg including shipping for gram and kg offers",
+      "question": "Normalize [order subtotal in cents, shipping in cents, pack count, weight per pack, unit] for grocery comparison.",
+      "answer": "Convert each pack weight to grams and multiply by pack count. Add shipping once to the order subtotal. Return exact cents per kilogram as a fraction string. Compare as numbers, not strings."
+    },
+    "scope": "Positive integer weights in g or kg. Same currency, tax basis and comparable goods. No volume conversion.",
+    "assumption": "Shipping is charged separately on every pack.",
+    "failure": "Repeating a flat delivery fee can reverse the price ranking.",
+    "source": "https://docs.python.org/3.12/library/fractions.html",
+    "tests": [
+      {
+        "input": [
+          900,
+          100,
+          4,
+          250,
+          "g"
+        ],
+        "expect": "1000"
+      },
+      {
+        "input": [
+          1500,
+          0,
+          1,
+          2,
+          "kg"
+        ],
+        "expect": "750"
+      },
+      {
+        "input": [
+          100,
+          0,
+          3,
+          100,
+          "g"
+        ],
+        "expect": "1000/3"
+      },
+      {
+        "input": [
+          100,
+          0,
+          1,
+          200,
+          "ml"
+        ],
+        "expect": "invalid"
+      }
+    ]
+  },
+  "hotel-total": {
+    "tags": [
+      "travel",
+      "booking",
+      "Python",
+      "pricing"
+    ],
+    "zh": {
+      "title": "比较酒店总价时，住几晚、每晚价格和一次清洁费怎样计算？",
+      "question": "两间民宿一间每晚更便宜但要收清洁费。给出入住日、退房日、每晚含税价格和整单固定费用，怎样算实际住宿总价？",
+      "answer": "按住宿地日历日期相减算晚数，退房日不计一晚。逐晚价格列表长度必须等于晚数，再加一次固定费用。所有价格使用同币种最小单位。这里不包括未确定税费、押金或按人收费，报价缺项时先补齐。"
+    },
+    "en": {
+      "title": "Hotel stay total from nightly rates and a one-time cleaning fee",
+      "question": "Compare [check-in, check-out, nightly amounts, fixed fee] without counting checkout as an extra night.",
+      "answer": "Subtract local calendar dates for the night count. Require one price for each night, sum them and add the fixed fee once. Reject incomplete quotes."
+    },
+    "scope": "Same currency in integer minor units. Taxes included. No deposit, per-person extras or variable occupancy.",
+    "assumption": "The number of nights includes the checkout date.",
+    "failure": "An extra night or a repeated fixed fee distorts the comparison.",
+    "source": "https://docs.python.org/3.12/library/datetime.html#datetime.date",
+    "tests": [
+      {
+        "input": [
+          "2025-03-08",
+          "2025-03-10",
+          [
+            8000,
+            9000
+          ],
+          2000
+        ],
+        "expect": 19000
+      },
+      {
+        "input": [
+          "2025-12-31",
+          "2026-01-01",
+          [
+            7500
+          ],
+          0
+        ],
+        "expect": 7500
+      },
+      {
+        "input": [
+          "2025-02-01",
+          "2025-02-03",
+          [
+            100
+          ],
+          0
+        ],
+        "expect": "invalid"
+      }
+    ]
+  },
+  "asof": {
+    "tags": [
+      "Python",
+      "bisect",
+      "as-of",
+      "timeseries"
+    ],
+    "zh": {
+      "title": "按时间对齐历史报价，怎样避免用到未来才发布的数据？",
+      "question": "要按某个时刻还原已知报价。若直接取时间距离最近的记录，可能取到未来值。如何兼顾恰好相等、无历史值和过期情况？",
+      "answer": "同一对象按可用时间严格升序排列。用 bisect_right 找到第一个晚于目标的插入点，再退一位。若无前值或已超过最大允许间隔则返回空。用真正可获得的发布时间，历史修订还需保留当时的版本。"
+    },
+    "en": {
+      "title": "Python backward as-of lookup without future data leakage",
+      "question": "Choose the latest available quote at or before an event from [rows of time and value, target time, maximum age]. Reject stale values.",
+      "answer": "Use bisect_right on sorted availability times and step back one. Return null before the first release or beyond the maximum age. Historical revisions need point-in-time versions."
+    },
+    "scope": "Single entity, strictly increasing integer availability times, all times and age in the same units. Inclusive maximum age.",
+    "assumption": "The nearest observation in either direction was already available.",
+    "failure": "A closer future release can silently leak into a historical report.",
+    "source": "https://docs.python.org/3.12/library/bisect.html#bisect.bisect_right",
+    "tests": [
+      {
+        "input": [
+          [
+            [
+              1,
+              10
+            ],
+            [
+              9,
+              20
+            ]
+          ],
+          8,
+          10
+        ],
+        "expect": 10
+      },
+      {
+        "input": [
+          [
+            [
+              1,
+              10
+            ],
+            [
+              9,
+              20
+            ]
+          ],
+          9,
+          0
+        ],
+        "expect": 20
+      },
+      {
+        "input": [
+          [
+            [
+              1,
+              10
+            ]
+          ],
+          0,
+          10
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          [
+            [
+              1,
+              10
+            ]
+          ],
+          4,
+          2
+        ],
+        "expect": null
+      }
+    ]
+  },
+  "offer-sku": {
+    "tags": [
+      "SKU",
+      "Offer",
+      "JSON-LD",
+      "shopping"
+    ],
+    "zh": {
+      "title": "JSON-LD 里的最低价对应其他规格，如何只选指定 SKU 的有货报价？",
+      "question": "用户指定商品规格和币种。网页同时包含多个变体，直接取 lowPrice 可能来自缺货款。输入是已将 Product.sku 关联到各 Offer 的规范化记录。",
+      "answer": "先核对商品变体和币种，再要求明确有货，最后按同一最小货币单位比较整数价格。例子按 [SKU, 币种, 状态, 价格] 处理，状态已规范为 InStock 等短名。没有符合条件的报价返回未知，不能当成免费。运费、税费和有效期另核对。"
+    },
+    "en": {
+      "title": "Choose the lowest in-stock Offer for an exact product SKU and currency",
+      "question": "A JSON-LD ProductGroup has several variants. Compare [requested SKU, currency, normalized offers] without using a different size or sold-out offer.",
+      "answer": "Bind each offer to its actual product first. Filter by exact SKU, currency and explicit InStock, then take the minimum. No match means unknown. Verify fees and validity separately."
+    },
+    "scope": "Normalized rows [sku, currency, availability, integer minor units]. Short availability labels. Does not parse arbitrary JSON-LD graphs.",
+    "assumption": "An aggregate lowPrice applies to every variant.",
+    "failure": "A different size or unavailable variant may have the cheapest price.",
+    "source": "https://developers.google.com/search/docs/appearance/structured-data/product-variants",
+    "tests": [
+      {
+        "input": [
+          "M",
+          "USD",
+          [
+            [
+              "S",
+              "USD",
+              "InStock",
+              50
+            ],
+            [
+              "M",
+              "USD",
+              "OutOfStock",
+              40
+            ],
+            [
+              "M",
+              "USD",
+              "InStock",
+              120
+            ]
+          ]
+        ],
+        "expect": 120
+      },
+      {
+        "input": [
+          "M",
+          "USD",
+          [
+            [
+              "M",
+              "EUR",
+              "InStock",
+              100
+            ]
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          "M",
+          "USD",
+          [
+            [
+              "M",
+              "USD",
+              "InStock",
+              100
+            ],
+            [
+              "M",
+              "USD",
+              "InStock",
+              0
+            ]
+          ]
+        ],
+        "expect": 0
+      }
+    ]
+  },
+  "calendar-gap": {
+    "tags": [
+      "calendar",
+      "intervals",
+      "Python"
+    ],
+    "zh": {
+      "title": "多个日历的忙碌区间重叠，怎样计算共同空闲时段？",
+      "question": "用户希望在指定窗口找到可开会的连续时段。多个参与者有重叠会议，可能早于或晚于窗口。",
+      "answer": "先将所有参与者的忙碌区间换到同一时间轴，按起点排序。游标只向前移动到已覆盖的最远终点，输出窗口内没有被覆盖的半开区间。相接的会议之间没有空隙。输入须先展开重复事件并处理时区。"
+    },
+    "en": {
+      "title": "Merge overlapping busy intervals to find common calendar availability",
+      "question": "Find free slots in [window start, window end, all busy intervals]. Some events overlap or extend outside working hours.",
+      "answer": "Sort busy intervals by start. Move a cursor only forward to the farthest covered end, returning uncovered gaps clipped to the window. Touching events leave no gap."
+    },
+    "scope": "Valid half-open integer intervals on a single timeline. Expand recurrences and resolve time zones first.",
+    "assumption": "Each meeting ends after the previous one.",
+    "failure": "A meeting nested in a longer one can move a naive cursor backwards.",
+    "source": "https://www.rfc-editor.org/rfc/rfc5545.html#section-3.6.1",
+    "tests": [
+      {
+        "input": [
+          0,
+          10,
+          [
+            [
+              2,
+              8
+            ],
+            [
+              3,
+              5
+            ],
+            [
+              8,
+              9
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            0,
+            2
+          ],
+          [
+            9,
+            10
+          ]
+        ]
+      },
+      {
+        "input": [
+          2,
+          8,
+          [
+            [
+              -1,
+              3
+            ],
+            [
+              7,
+              10
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            3,
+            7
+          ]
+        ]
+      },
+      {
+        "input": [
+          1,
+          4,
+          []
+        ],
+        "expect": [
+          [
+            1,
+            4
+          ]
+        ]
+      },
+      {
+        "input": [
+          1,
+          4,
+          [
+            [
+              0,
+              5
+            ]
+          ]
+        ],
+        "expect": []
+      }
+    ]
+  },
+  "epoch-unit": {
+    "tags": [
+      "Python",
+      "datetime",
+      "Unix",
+      "milliseconds"
+    ],
+    "zh": {
+      "title": "Unix 时间戳毫秒当秒导致 year out of range，怎样精确转 UTC？",
+      "question": "API 混合传入秒和毫秒。Python datetime.fromtimestamp 直接传入 1700000000123 可能越界。如何保留毫秒并正确处理 1970 年之前的值？",
+      "answer": "由接口契约明确传入 s 或 ms。以带时区的 UTC 纪元加整数 timedelta，避免浮点除法和本地时区默认值。不要凭位数猜单位。日期超出 Python 范围或单位未知时报告无效。"
+    },
+    "en": {
+      "title": "Python Unix timestamp milliseconds cause year out of range in datetime.fromtimestamp",
+      "question": "Convert [integer timestamp, unit] to a UTC ISO string without losing milliseconds or guessing units.",
+      "answer": "Require s or ms from the source contract. Add an integer timedelta to the aware UTC epoch. Avoid float division and implicit local time. Reject unknown units and overflow."
+    },
+    "scope": "Integer Unix timestamps with explicit unit in Python datetime range. No leap-second handling.",
+    "assumption": "The number of digits always identifies timestamp units.",
+    "failure": "Small or negative millisecond values can be mistaken for seconds.",
+    "source": "https://docs.python.org/3.12/library/datetime.html#datetime.datetime.fromtimestamp",
+    "tests": [
+      {
+        "input": [
+          1700000000123,
+          "ms"
+        ],
+        "expect": "2023-11-14T22:13:20.123000+00:00"
+      },
+      {
+        "input": [
+          -1,
+          "ms"
+        ],
+        "expect": "1969-12-31T23:59:59.999000+00:00"
+      },
+      {
+        "input": [
+          1,
+          "s"
+        ],
+        "expect": "1970-01-01T00:00:01+00:00"
+      },
+      {
+        "input": [
+          1,
+          "auto"
+        ],
+        "expect": "invalid"
+      }
+    ]
+  },
+  "grading": {
+    "tags": [
+      "Python",
+      "math.isclose",
+      "tolerance"
+    ],
+    "zh": {
+      "title": "自动判题时，接近零的浮点数为什么只用相对误差会误判？",
+      "question": "计算练习要求答案 0，程序输出 1e-12。判题规则允许绝对误差 1e-9 或相对误差 1e-6，如何同时实现并拒绝非有限输入？",
+      "answer": "用 math.isclose 指定两个容差，先拒绝非有限值。其对称相对误差使用两个数中较大的绝对值，和绝对容差取较大者作为允许偏差。题目若指定只按标准答案作分母，需改为非对称公式。"
+    },
+    "en": {
+      "title": "Python math.isclose for grading near zero with absolute and relative tolerance",
+      "question": "A numeric exercise allows absolute error 1e-9 or symmetric relative error 1e-6. Compare [submitted, expected].",
+      "answer": "Reject non-finite inputs. Set both tolerances on math.isclose. Its relative scale is the larger absolute magnitude. A rubric using only the reference magnitude needs a different formula."
+    },
+    "scope": "Finite floats or numeric strings. This example uses a symmetric tolerance fixed by the exercise.",
+    "assumption": "Relative tolerance alone works equally well near zero.",
+    "failure": "For a zero reference a small nonzero result can fail every relative tolerance below one.",
+    "source": "https://docs.python.org/3.12/library/math.html#math.isclose",
+    "tests": [
+      {
+        "input": [
+          1e-12,
+          0
+        ],
+        "expect": true
+      },
+      {
+        "input": [
+          0.000001,
+          0
+        ],
+        "expect": false
+      },
+      {
+        "input": [
+          1000000.5,
+          1000000
+        ],
+        "expect": true
+      },
+      {
+        "input": [
+          "NaN",
+          "NaN"
+        ],
+        "expect": false
+      }
+    ]
+  },
+  "query-param": {
+    "tags": [
+      "Python",
+      "URL",
+      "urllib",
+      "query-string"
+    ],
+    "zh": {
+      "title": "URL 查询参数转字典后重复键消失，怎样保留空值和顺序？",
+      "question": "批量整理搜索链接时，tag=a&tag=b&q= 会丢掉第一个标签和空查询。需要保留每个参数，还要区分 + 和 %2B。",
+      "answer": "用 parse_qsl 并启用 keep_blank_values，保留有序键值对，不要转成单值字典。表单编码中 + 表示空格，%2B 才是加号。下例只接收查询部分，不做字节级还原，不重写签名链接。"
+    },
+    "en": {
+      "title": "Python urllib loses repeated query parameters and blank values",
+      "question": "Extract an ordered list of form query pairs, retaining duplicate keys, empty values and literal plus signs.",
+      "answer": "Use parse_qsl with keep_blank_values=True and keep the ordered pairs. In form encoding + means space while %2B is a literal plus. Leave signed URLs untouched."
+    },
+    "scope": "Valid UTF-8 form query without the leading question mark, up to 100 pairs. Decoded values only, not byte-for-byte preservation.",
+    "assumption": "Converting query pairs to a dictionary preserves all filters.",
+    "failure": "Repeated keys collapse and default parsing discards empty values.",
+    "source": "https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.parse_qsl",
+    "tests": [
+      {
+        "input": "tag=a&tag=b&q=",
+        "expect": [
+          [
+            "tag",
+            "a"
+          ],
+          [
+            "tag",
+            "b"
+          ],
+          [
+            "q",
+            ""
+          ]
+        ]
+      },
+      {
+        "input": "q=C%2B%2B+guide",
+        "expect": [
+          [
+            "q",
+            "C++ guide"
+          ]
+        ]
+      },
+      {
+        "input": "",
+        "expect": []
+      }
+    ]
+  }
+}

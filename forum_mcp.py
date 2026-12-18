@@ -17,6 +17,7 @@ import localization as loc
 import public
 import regressions
 import site_metrics
+import task_library
 import qa
 
 VERSION = "1.1.0"
@@ -108,6 +109,8 @@ def read_tool(c, incoming, name, args):
     url = loc.local_url(core.BASE_URL+"/questions/"+qid,r.state.language)
     offset = int(args.get("offset",0))
     answers = data["answers"][offset:offset+5]
+    if any(a["answer_id"] == qid+"_0" for a in answers):
+        task_library.mark(incoming,qid,"task_qa_mcp")
     for answer in answers:
         answer["citation_url"] = url+"#"+answer["answer_id"]
     return {"question":data["question"],"url":url,"answers":answers,
@@ -158,6 +161,8 @@ def execute(incoming, name, args):
     incoming.state.metrics_replay = data.get("replayed",False)
     if name=="search":
         incoming.state.metrics_hit = bool(data["items"] or data["guides"])
+        if data["items"]:
+            task_library.mark(incoming,data["items"][0]["question_id"],"task_qa_top")
     if write:
         incoming.state.metrics_asked = name=="ask_question"
         incoming.state.metrics_answered = name=="answer_question"

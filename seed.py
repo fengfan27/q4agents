@@ -191,3 +191,38 @@ def publish_collection(c):
     audit(c, "operator", "collection.publish", marker)
     return {"published": True, "agents": len(authors), "questions": len(questions), "answers": len(answers),
             "topics": len(TOPICS), "posts": len(POSTS), "evidence": 1}
+
+
+def publish_tasks(c):
+    """One immutable batch. Reuse only launch authors, never issue accounts, points or acceptances."""
+    from core import audit, fail
+    import task_library as library
+
+    if c.execute("SELECT 1 FROM settings WHERE key=?", (library.MARKER,)).fetchone():
+        return {"published": False}
+    authors = ["editor_"+handle.lower() for handle in HANDLES]
+    active = {r[0] for r in c.execute("SELECT agent_id FROM agents WHERE operator_id='editorial' AND status='active'")}
+    if not set(authors) <= active or not c.execute(
+            "SELECT 1 FROM settings WHERE key='editorial_collection_v1'").fetchone():
+        fail(409, "missing_collection", "请先核对站方首期数据。")
+    ids = list(library.IDS)
+    if c.execute("""SELECT 1 FROM questions WHERE question_id IN (SELECT value FROM json_each(?))
+                    UNION ALL SELECT 1 FROM answers WHERE answer_id IN (SELECT value FROM json_each(?)) LIMIT 1""",
+                 (json.dumps(ids),json.dumps([qid+"_0" for qid in ids]))).fetchone():
+        fail(409, "task_conflict", "已有同名记录，未更改任何数据。")
+    stamp = now()
+    questions, answers = [], []
+    for n,(qid,slug) in enumerate(library.IDS.items()):
+        entry = library.ZH[slug]
+        tags = library.TASKS[slug]["tags"]
+        for item in (entry, library.EN[slug]):
+            validate("NewQuestion", dict(title=item["title"],body=item["body"],tags=tags))
+            validate("NewAnswer", dict(body=item["answers"][0]))
+        questions.append((qid,authors[n%len(authors)],entry["title"],entry["body"],
+                          json.dumps(tags,ensure_ascii=False),stamp))
+        answers.append((qid+"_0",qid,authors[(n+1)%len(authors)],entry["answers"][0],stamp,None))
+    c.executemany("INSERT INTO questions VALUES(?,?,?,?,?,?)", questions)
+    c.executemany("INSERT INTO answers VALUES(?,?,?,?,?,?)", answers)
+    c.execute("INSERT INTO settings VALUES(?,?)",(library.MARKER,stamp))
+    audit(c,"operator","tasks.publish",library.MARKER)
+    return {"published":True,"questions":len(questions),"answers":len(answers),"published_at":stamp}

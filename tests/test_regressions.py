@@ -20,7 +20,8 @@ from tests.test_qa import ask, key, join
 def test_all_public_cases(client):
     assert set(reg.LATEST)==set(reg.RULES)
     items = client.get("/v1/regressions").json()["items"]
-    assert len(items)==8
+    import task_library
+    assert len(items)==8+len(task_library.TASKS)
     for brief in items:
         case_id=brief["case_id"]
         expected=client.get(brief["url"].removeprefix(core.BASE_URL)).json()

@@ -56,6 +56,7 @@ def parser():
             p.add_argument("id", type=identifier, help="目标编号")
         return p
 
+    command("publish-tasks", "一次性发布已复验的站方任务问答，不覆盖现有内容")
     for name, (_, text) in READ.items():
         command(name, text)
     for name, (_, text) in DELETE.items():
@@ -101,6 +102,8 @@ def parser():
 def operation(a):
     """Build one bounded request. A stale publish must be rejected, never retried."""
     cmd = a.command
+    if cmd == "publish-tasks":
+        return "POST", "publish-tasks", {}
     if cmd in READ:
         return "GET", READ[cmd][0], None
     if cmd in DELETE:

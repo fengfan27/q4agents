@@ -266,6 +266,11 @@ def publish_collection(c=Depends(db), _=Depends(admin)):
     return seed.publish_collection(c)
 
 
+@app.post("/admin/api/publish-tasks")
+def publish_tasks(_=Depends(admin),c=Depends(db)):
+    return seed.publish_tasks(c)
+
+
 SWITCHES = ("writes_paused","reports_paused","delivery_paused")
 @app.get('/admin/api/system')
 def settings(c=Depends(db),_=Depends(admin)):

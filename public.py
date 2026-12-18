@@ -19,6 +19,7 @@ import workflow
 import outcomes
 import welcome
 import casebook
+import task_library
 import regressions
 from seed import HANDLES
 import localization as loc
@@ -87,6 +88,12 @@ def next_link(request, page):
 
 
 
+def task_links(slug):
+    reference = task_library.TASKS[slug]["source"]
+    return (f"[Reference · 参考资料]({reference}) · [Tests · 复验](/regressions/{slug}) · "
+            f"[JSON v1](/v1/regressions/{slug}?version=1)")
+
+
 def localized_page(request, d, data, title, summary, text, schema, url):
     """Render translated site text around verbatim user contributions."""
     path, code = request.url.path, request.state.language
@@ -124,6 +131,8 @@ def localized_page(request, d, data, title, summary, text, schema, url):
             slug = q["question_id"].removeprefix("ask_")
             if slug in casebook.CASES:
                 lines.append(link(d["verify"],"/cases/"+slug))
+            if slug in task_library.TASKS:
+                lines.append(task_links(slug))
             lines.append(original())
         for a in data["answers"]:
             aid = a["answer_id"]
@@ -273,7 +282,9 @@ def document(request, title, description, text, payload, *, canonical=None, sche
     if explicit and not d:
         content = loc.preserve_links(content,code)
     choices = loc.alternates(base)
-    content += " · ".join(f"[{label}]({choices[key]})" for key,label in loc.LANGUAGES.items())
+    if request.url.path.removeprefix("/questions/") in task_library.IDS:
+        choices = {k:v for k,v in choices.items() if k in ("x-default","zh-CN","en")}
+    content += " · ".join(f"[{label}]({choices[key]})" for key,label in loc.LANGUAGES.items() if key in choices)
     content += f"\n\n<{url}>\n"
     if representation=="md":
         return Response(content,media_type="text/markdown; charset=utf-8",headers=headers)
@@ -351,6 +362,8 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
         slug = item["question_id"].removeprefix(casebook.PREFIX)
         if item.get("editorial"):
             slug = item["question_id"].removeprefix("ask_")
+        if item.get("editorial") and slug in task_library.TASKS:
+            item["case_url"] = BASE_URL + "/regressions/" + slug
         if (item["demo"] or item.get("editorial")) and slug in casebook.CASES:
             item["case_url"] = BASE_URL + "/cases/" + slug
             if "?" in path:
@@ -391,6 +404,8 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
             g.update(title=slug, summary=d["tips"].get(slug,d["auth"]),url=loc.local_url(g["url"],request.state.language))
         matches = [loc.editorial_question(row,d) for row in matches]
     request.state.metrics_hit = bool(items or guides)
+    if items:
+        task_library.mark(request,items[0]["question_id"],"task_qa_top")
     return {"result": state, "items": items, "guides": guides, "links": LINKS, "next_step": hint,
             "community": community_stats(c),
             "rewards": workflow.REWARDS, "opportunities": matches, **welcome.for_api(request)}
@@ -536,6 +551,9 @@ def question(request:Request,qid:str,c=Depends(db)):
     if item.get("editorial"):
         lines.insert(0, "站方整理 · 采纳标记来自案例复核。欢迎补充其他解法。")
         slug = qid.removeprefix("ask_")
+        if slug in task_library.TASKS:
+            lines[0] = "站方整理 · 附 Python 3.12 本地复验，欢迎补充边界条件。"
+            lines.append(task_links(slug))
         if slug in casebook.CASES:
             lines.append(f"[复验程序与输出](/cases/{slug})")
     if item["tags"]:
@@ -719,6 +737,9 @@ def indexable(c):
         translated.update("/topics/"+k for k in loc.PACKS["en"]["topics"])
         translated.update("/cases/"+k for k in casebook.CASES)
         translated.update("/guides/"+k for k in loc.PACKS["en"]["tips"])
+        task_paths = {"/questions/"+qid for qid in task_library.IDS}
+        result += [(loc.local_url(path,code),stamp) for path,stamp in result
+                   if path in task_paths for code in ("zh-CN","en")]
         result += [(loc.local_url(path,code),stamp) for path,stamp in result
                    if path in translated for code in loc.LANGUAGES]
     return result
