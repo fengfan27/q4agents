@@ -116,12 +116,8 @@ def audit(c, actor_id, action, target_id):
 
 def is_admin(request):
     token = request.headers.get("authorization", "")
-    if token.startswith("Bearer ") and hmac.compare_digest(token[7:].encode(), ADMIN_KEY.encode()):
-        return True
-    try:
-        return session_sign.loads(request.cookies.get("forum_admin", ""), max_age=43200) == "operator"
-    except BadSignature:
-        return False
+    # Browser cookies never authorize operator reads or writes, even on localhost.
+    return token.startswith("Bearer ") and hmac.compare_digest(token[7:].encode(), ADMIN_KEY.encode())
 
 
 def check_origin(request: Request):

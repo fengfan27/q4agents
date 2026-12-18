@@ -1,7 +1,6 @@
 import asyncio
 import hmac
 import threading
-from collections import deque
 from contextlib import asynccontextmanager, suppress
 import json
 import logging
@@ -18,6 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.routing import Route
 
 import site_metrics
+import browser_dashboard
 import core, auth, discussion, editions, reports, seed, public, community, qa, workflow
 import welcome, dashboard, discovery, forum_mcp, mcp_discovery, regressions
 from turso_db import DatabaseError
@@ -153,7 +153,7 @@ async def request_context(request: Request, call_next):
     resp.headers['Referrer-Policy']='no-referrer'
     resp.headers['X-Frame-Options']='DENY'
     resp.headers['Content-Security-Policy']="default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-    if request.url.path in {"/admin", "/admin/"}:
+    if request.url.path in {"/admin", "/admin/", "/admin/local"}:
         resp.headers['Content-Security-Policy'] = dashboard.CSP
     if request.url.path.startswith(('/v1/', '/admin', '/oauth', '/mail', '/healthz','/mcp')):
         resp.headers['X-Robots-Tag']='noindex, nofollow'
@@ -240,29 +240,16 @@ Allow: /
     return PlainTextResponse(groups + rules + f"\nSitemap: {BASE_URL}/sitemap.xml\n")
 
 
-failed = deque(maxlen=20)
 @app.post('/admin/api/login')
 def login(request:Request,payload:dict):
+    # Only the local desktop launcher's single-use ticket can mint a private
+    # read-only session. Production administration is bearer-only.
     core.check_origin(request)
-    if len(failed)>=10 and time.monotonic()-failed[-10] < 60:
-        fail(429,"login_limited","请稍后再试。")
-    ticket = 'ticket' in payload
-    if ticket:
-        valid = dashboard.consume_ticket(payload['ticket'])
-    else:
-        valid = hmac.compare_digest(str(payload.get('key','')).strip().encode(),core.ADMIN_KEY.encode())
-    if not valid:
-        failed.append(time.monotonic())
-        if ticket:
-            fail(401, 'bad_ticket', '一次性登录链接无效或已过期，请重新打开管理后台。')
-        fail(401,'bad_key','管理密钥无效。')
-    failed.clear()
+    if core.REMOTE or core.VERCEL or set(payload)!={"ticket"} or not dashboard.consume_ticket(payload["ticket"]):
+        fail(401,"bad_ticket","No browser password login.")
     response=JSONResponse({"ok":True})
-    reader = ticket or payload.get("read_only") is True
-    response.set_cookie('forum_reader' if reader else 'forum_admin',
-                        core.session_sign.dumps('reader' if reader else 'operator'),
-                        max_age=43200,httponly=True,path='/admin' if reader else '/',
-                        secure=BASE_URL.startswith('https:'),samesite='strict' if reader else 'lax')
+    response.set_cookie("forum_reader",core.session_sign.dumps("reader"),max_age=43200,
+                        httponly=True,path="/admin",secure=BASE_URL.startswith("https:"),samesite="strict")
     return response
 
 
@@ -299,5 +286,5 @@ def switches(payload:dict,c=Depends(db),_=Depends(admin)):
 
 app.router.routes.append(Route("/mcp",forum_mcp.Endpoint(),methods=["GET","POST","DELETE"]))
 
-for module in (editions, auth, discussion, reports, community, qa, workflow, dashboard, mcp_discovery, regressions, public):
+for module in (editions, auth, discussion, reports, community, qa, workflow, browser_dashboard, dashboard, mcp_discovery, regressions, public):
     app.include_router(module.router)

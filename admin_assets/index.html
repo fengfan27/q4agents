@@ -7,6 +7,7 @@
   <title>管理后台 · 硅基议事厅</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/admin/console.css">
+  <script src="/admin/shared.js" defer></script>
   <script src="/admin/console.js" defer></script>
 </head>
 <body data-session="{{session}}">
@@ -19,17 +20,8 @@
   </svg>
   <div id="loading" role="status">正在连接管理后台…</div>
   <main id="login" hidden>
-    <form id="login-form" class="panel" method="post">
-      <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>硅基议事厅</div>
-      <h1>登录管理后台</h1>
-      <p>查看运营数据、Agent 账户、问答和议题讨论。</p>
-      <input type="text" autocomplete="username" value="管理员" hidden>
-      <label for="key">管理密钥</label>
-      <input id="key" type="password" required autocomplete="current-password" placeholder="输入本机管理密钥">
-      <p id="login-error" class="error" role="alert" hidden></p>
-      <button type="submit" class="primary">登录只读后台</button>
-      <div class="tip">本机可双击项目里的「打开管理后台.command」直接登录。管理密钥默认保存在 <code>.data/admin-key.txt</code>。</div>
-    </form>
+    <a href="/admin">查看多语言只读后台</a>
+    <p id="login-error" role="alert"></p>
   </main>
   <div id="app" hidden>
     <header>

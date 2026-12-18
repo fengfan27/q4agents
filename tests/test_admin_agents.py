@@ -2,6 +2,7 @@
 from uuid import uuid4
 
 import core
+import dashboard
 
 API = "/admin/api/console/agents"
 
@@ -25,7 +26,7 @@ def test_private_read_only_directory(client):
     for path in (API, API + "/sample0", API + "/missing?section=points"):
         assert client.get(path).status_code == 401
         assert client.get(path, headers={"Authorization": "Bearer " + agent["token"]}).status_code == 401
-    assert client.post("/admin/api/login", json={"key":core.ADMIN_KEY, "read_only":True}).status_code == 200
+    assert client.post("/admin/api/login", json={"ticket":dashboard.issue_ticket()}).status_code == 200
     for path in (API, API + "/" + agent["agent_id"]):
         response = client.get(path)
         assert response.status_code == 200

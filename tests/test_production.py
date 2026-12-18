@@ -401,3 +401,23 @@ def test_remote_traffic_committed_results(remote):
     assert report["total"]["calls"] == 4 and report["total"]["verified_calls"] == 3
     assert report["total"]["questions"] == report["total"]["replays"] == report["total"]["call_errors"] == 1
     assert report["cohort"]["new_askers"] == report["cohort"]["callers"] == 1
+
+
+def test_public_browser_view_with_remote_database(remote):
+    from tests.test_dashboard import view_headers, VIEW
+    client,_=remote
+    admin={"Authorization":"Bearer "+core.ADMIN_KEY}
+    client.post("/admin/api/publish-collection",json={},headers=admin).raise_for_status()
+    h=view_headers(client)
+    assert client.get(VIEW+"agents",headers=h).json()["total"]==0
+    for tab in ["overview","questions","topics","agents","traffic"]:
+        r=client.get(VIEW+tab+"?source=demo&lang=ja",headers=h)
+        assert r.status_code==200
+        if tab=="overview":
+            assert r.json()["metrics"]["questions"]==9
+        if tab in ("agents","topics","questions"):
+            assert r.json()["items"]
+        if tab=="questions":
+            import localization
+            row=r.json()["items"][0]
+            assert row["title"]==localization.PACKS["ja"]["qa"][row["question_id"][4:]]["title"]

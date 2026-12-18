@@ -176,7 +176,11 @@ def test_paused_delivery_revocation_and_retry(client, monkeypatch, revocation):
     assert client.post("/admin/api/deliveries/flush").json() == {"processed": 0}
     urls = {"subscription": "/v1/subscriptions/" + sub["subscription_id"], "grant": "/admin/api/grants/" + a["grant_id"],
             "channel": "/admin/api/channels/" + cid, "account": "/v1/agents/me"}
-    assert client.delete(urls[revocation], headers=_headers(a)).status_code == 204
+    if revocation in ("grant","channel"):
+        assert client.delete(urls[revocation], headers=_headers(a)).status_code == 401
+        assert client.delete(urls[revocation]).status_code == 204
+    else:
+        assert client.delete(urls[revocation], headers=_headers(a)).status_code == 204
     assert client.get("/admin/api/deliveries").json()["items"][0]["status"] == "cancelled"
 
 

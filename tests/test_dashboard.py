@@ -1,6 +1,10 @@
 """The private console is separate from Agent discovery and operator write access."""
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
+import re
+
+import browser_dashboard
+import localization
 
 import core
 import dashboard
@@ -10,40 +14,107 @@ LOGIN = "/admin/api/login"
 LOGOUT = "/admin/api/logout"
 
 
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15"
+BROWSER = {"user-agent":UA,"sec-fetch-mode":"navigate","sec-fetch-dest":"document","accept":"text/html"}
+VIEW = "/admin/view/"
+
+
+def view_headers(client):
+    response = client.get("/admin", headers=BROWSER)
+    assert response.status_code == 200
+    assert "script-src 'self'" in response.headers["content-security-policy"]
+    assert 'type="password"' not in response.text
+    assert "Sora_09" not in response.text and core.ADMIN_KEY not in response.text
+    cookie = response.headers["set-cookie"]
+    assert "Path=/admin" in cookie and "HttpOnly" in cookie and "SameSite=strict" in cookie
+    nonce = re.search(r'data-view="([a-f0-9]{40})"',response.text)[1]
+    return {"user-agent":UA,"sec-fetch-mode":"same-origin","sec-fetch-dest":"empty",
+            "sec-fetch-site":"same-origin","x-q4-view":nonce}
+
+
 def test_public_shell_and_authorization(client):
     client.cookies.clear()
-    for path in ("/admin", "/admin/", "/admin/console.css", "/admin/console.js"):
-        response = client.get(path)
+    for path in ("/admin","/admin/",VIEW+"traffic"):
+        assert client.get(path).status_code == 403
+    for path in ("/admin", "/admin/", "/admin/console.css", "/admin/browser.js",
+                 "/admin/browser.css","/admin/shared.js","/admin/languages.json"):
+        response = client.get(path,headers=BROWSER)
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["x-robots-tag"] == "noindex, nofollow"
         assert core.ADMIN_KEY not in response.text and "Sora_09" not in response.text
-    page = client.get("/admin")
-    assert 'data-session="login"' in page.text
-    assert "script-src 'self'" in page.headers["content-security-policy"]
     assert "script-src 'self'" not in client.get("/").headers["content-security-policy"]
     assert "/admin" not in client.get("/sitemap.xml").text
     for path in ("overview", "questions", "questions/unknown", "topics", "topics/q001"):
         assert client.get(API + path).status_code == 401
     payload = dict(key=core.ADMIN_KEY, read_only=True)
     assert client.post(LOGIN, json=payload, headers={"Origin":"https://other.example"}).status_code == 403
-    assert client.post(LOGIN, json={"key":"invalid"}).status_code == 401
-    result = client.post(LOGIN, json=payload)
-    assert result.status_code == 200
-    cookie = result.headers["set-cookie"]
-    assert "Path=/admin" in cookie and "HttpOnly" in cookie and "SameSite=strict" in cookie
-    assert 'data-session="active"' in client.get("/admin").text
-    assert client.get(API + "overview").status_code == 200
+    for body in (payload,{"key":"invalid"},{"key":core.ADMIN_KEY}):
+        assert client.post(LOGIN,json=body).status_code == 401
     assert client.get("/admin/api/system").status_code == 401
     assert client.post("/admin/api/system", json={"writes_paused":True}).status_code == 401
     assert client.post(LOGOUT, headers={"sec-fetch-site":"cross-site"}).status_code == 403
-    assert client.post(LOGOUT).status_code == 204
-    assert client.get(API + "questions").status_code == 401
-    # Existing full operator sessions remain supported.
-    assert client.post(LOGIN, json={"key":core.ADMIN_KEY}).status_code == 200
-    assert client.get("/admin/api/system").status_code == 200
-    assert client.post(LOGOUT).status_code == 204
-    assert client.get("/admin/api/system").status_code == 401
+
+
+def test_view_guard(client,monkeypatch):
+    client.cookies.clear()
+    for ua in ("curl/8.0",UA+" GPTBot",UA+" Claude-User",UA+" Selenium",UA+" Agent",UA+" HeadlessChrome/135"):
+        assert client.get("/admin",headers={**BROWSER,"user-agent":ua}).status_code==403
+    for key in ("accept","sec-fetch-mode","sec-fetch-dest"):
+        assert client.get("/admin",headers={**BROWSER,key:""}).status_code==403
+    h=view_headers(client)
+    assert view_headers(client)==h
+    url=VIEW+"overview"
+    for key,value in (("sec-fetch-site","cross-site"),("sec-fetch-mode","cors"),("origin","https://elsewhere.test"),
+                      ("x-q4-view","invalid"),("user-agent",UA+" Chrome/120.0"),("authorization","Bearer agent")):
+        assert client.get(url,headers={**h,key:value}).status_code==403
+    monkeypatch.setattr(browser_dashboard,"ttl",-1)
+    assert client.get(url,headers=h).status_code==403
+    client.cookies.clear()
+    assert client.get(url,headers=h).status_code==403
+
+
+def test_view_public_fields_and_locales(client):
+    client.cookies.clear()
+    h=view_headers(client)
+    translations=client.get("/admin/languages.json",headers=BROWSER).json()
+    assert translations.keys()==localization.LANGUAGES.keys()
+    assert all(row.keys()==translations["en"].keys() and all(row.values()) for row in translations.values())
+    for tab in ("overview","questions","topics","agents","traffic"):
+        url=VIEW+tab
+        r=client.get(url,headers=h)
+        assert r.status_code==200 and r.headers["cache-control"]=="no-store"
+        if tab=="overview":
+            assert r.json()["source"]=="real" and r.json()["metrics"]["questions"]==0
+        elif tab!="traffic":
+            assert not r.json()["items"]
+        demo=client.get(url,params={"source":"demo","lang":"fr"},headers=h)
+        assert demo.status_code==200
+        assert all(k not in demo.text for k in ('"agent_id"','"operator_id"','"balance"','"actor"','"country"',
+                                               '"points"','"created_at"','"pending"','"token"','"author_id"','"leaders"'))
+        if tab not in ("overview","traffic"):
+            assert demo.json()["items"]
+        for method in ("POST","PUT","PATCH","DELETE"):
+            assert client.request(method,url,headers=h).status_code==405
+    assert client.get(VIEW+"traffic?days=90",headers=h).status_code==422
+    assert client.get(VIEW+"topics?status=pending",headers=h).status_code==422
+    assert client.get(VIEW+"agents?q=doesnotexist&source=all",headers=h).json()["total"]==0
+
+
+def test_production_browser_never_privileged(client,monkeypatch):
+    client.cookies.clear()
+    client.cookies.set("forum_admin",core.session_sign.dumps("operator"))
+    assert client.get("/admin/api/system").status_code==401
+    monkeypatch.setattr(core,"VERCEL",True)
+    # Even stale operator and reader cookies no longer grant privileges in production.
+    client.cookies.set("forum_reader",core.session_sign.dumps("reader"))
+    h=view_headers(client)
+    assert client.get("/admin/local",headers=BROWSER).status_code==404
+    assert client.post(LOGIN,json={"ticket":dashboard.issue_ticket()}).status_code==401
+    assert client.get(API+"agents",headers=h).status_code==401
+    assert client.get("/admin/api/system",headers=h).status_code==401
+    assert client.post("/admin/api/system",headers=h,json={"writes_paused":True}).status_code==401
+    assert client.get(API+"traffic",headers={"Authorization":"Bearer "+core.ADMIN_KEY}).status_code==200
 
 
 def test_local_ticket_is_short_lived_and_single_use(client):

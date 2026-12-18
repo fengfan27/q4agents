@@ -148,6 +148,7 @@ def test_oauth_authorization_and_code_replay(client):
 
 
 def test_oauth_query_binding_and_admin_session(client):
+    client.cookies.set("forum_admin","old-session-binding")
     params, _ = oauth_request(client)
     for bad in [{"redirect_uri": CALLBACK + "x"}, {"code_challenge_method": "plain"},
                 {"state": ""}, {"scope": "agent:close"}, {"code_challenge": "short"}]:

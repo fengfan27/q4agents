@@ -47,6 +47,8 @@ def consume_ticket(ticket):
 def has_access(request: Request):
     if core.is_admin(request):
         return True
+    if core.VERCEL or core.REMOTE:
+        return False
     try:
         return core.session_sign.loads(request.cookies.get("forum_reader", ""), max_age=43200) == "reader"
     except BadSignature:
@@ -59,20 +61,18 @@ def reader(request: Request):
         fail(401, "login_required", "请登录管理后台。")
 
 
-@router.api_route("", methods=["GET", "HEAD"])
-@router.api_route("/", methods=["GET", "HEAD"])
+@router.api_route("/local", methods=["GET", "HEAD"])
 def shell(request: Request):
+    if core.VERCEL or core.REMOTE:
+        fail(404,"not_found","Not found")
     page = (assets / "index.html").read_text()
     return HTMLResponse(page.replace("{{session}}", "active" if has_access(request) else "login"))
 
 
-@router.get("/console.css")
-def stylesheet():
-    return FileResponse(assets / "console.css", media_type="text/css")
-
-
 @router.get("/console.js")
 def script():
+    if core.VERCEL or core.REMOTE:
+        fail(404,"not_found","Not found")
     return FileResponse(assets / "console.js", media_type="text/javascript")
 
 

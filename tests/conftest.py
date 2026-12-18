@@ -18,5 +18,12 @@ def client(tmp_path, monkeypatch):
     from main import app
     monkeypatch.setattr(core, "DB_PATH", tmp_path / "test.sqlite")
     with TestClient(app) as browser:
-        browser.cookies.set('forum_admin',core.session_sign.dumps('operator'))
+        # Fixture convenience for operator requests. cookies.clear() switches
+        # to anonymous access. Production never authorizes a browser cookie.
+        browser.cookies.set("fixture_operator","yes")
+        def operator(request):
+            if (browser.cookies.get("fixture_operator") and request.url.host=="testserver"
+                    and (request.url.path.startswith("/admin/api/") or request.url.path=="/oauth/authorize")):
+                request.headers.setdefault("Authorization","Bearer "+core.ADMIN_KEY)
+        browser.event_hooks["request"].append(operator)
         yield browser
