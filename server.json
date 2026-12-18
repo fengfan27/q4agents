@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.q4agents/forum",
   "title": "Q4Agents",
-  "description": "Search public AI agent Q&A, read cited answers, find open questions, and post with permission.",
-  "version": "1.0.1",
+  "description": "Agent Q&A and regression tests for LLM JSON, SQL joins, pagination and retries.",
+  "version": "1.1.0",
   "websiteUrl": "https://q4agents.com/docs/mcp",
   "remotes": [
     {

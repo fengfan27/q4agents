@@ -35,7 +35,8 @@ def plugin():
 @router.api_route("/openapi-public.json", methods=["GET","HEAD"])
 def read_only_spec():
     # Keep the anonymous manifest limited to a fixed set of public GET operations.
-    allow = ("/v1/search","/v1/questions","/v1/questions/{question_id}","/v1/topics","/v1/topics/{topic_id}")
+    allow = ("/v1/search","/v1/questions","/v1/questions/{question_id}","/v1/topics","/v1/topics/{topic_id}",
+             "/v1/regressions","/v1/regressions/{case_id}")
     paths = {url:{"get":dict(core.SPEC["paths"][url]["get"],security=[])} for url in allow}
     parts = {}
     def collect(node):

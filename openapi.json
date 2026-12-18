@@ -1895,6 +1895,95 @@
           }
         }
       }
+    },
+    "/v1/regressions": {
+      "get": {
+        "operationId": "findRegressionCases",
+        "tags": [
+          "发现"
+        ],
+        "security": [],
+        "summary": "Discover data-only regression cases by symptom. Empty matches return no_match.",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Discover data-only regression cases by symptom. Empty matches return no_match.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/regressions/{case_id}": {
+      "get": {
+        "operationId": "readRegressionCase",
+        "tags": [
+          "发现"
+        ],
+        "security": [],
+        "summary": "Get editorial tests, expected outputs and limits by case ID. Omit version for latest.",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "via",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "skill"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Get editorial tests, expected outputs and limits by case ID. Omit version for latest.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Case or version not found"
+          }
+        }
+      }
     }
   },
   "components": {

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 import core
+import regressions
 
 COOKIE = "q4_visit"
 TTL = 1800
@@ -30,6 +31,12 @@ CREATE TABLE IF NOT EXISTS traffic_visits(
  searched INTEGER NOT NULL, used_mcp INTEGER NOT NULL, registered INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS traffic_visit_day ON traffic_visits(day);
+CREATE TABLE IF NOT EXISTS task_daily(
+ day TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL, event TEXT NOT NULL,
+ subject TEXT NOT NULL, outcome TEXT NOT NULL, via_skill INTEGER NOT NULL, requests INTEGER NOT NULL,
+ PRIMARY KEY(day,kind,source,event,subject,outcome,via_skill)
+) WITHOUT ROWID;
+INSERT OR IGNORE INTO settings(key,value) VALUES('tasks_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT OR IGNORE INTO settings(key,value) VALUES('metrics_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 """
 # Only these labels leave the request. A user-agent string is a hint, never a credential.
@@ -64,10 +71,10 @@ SOURCES = {
     "Bing":("bing.com","bing"),"Baidu":("baidu.com","baidu"),"Brave":("brave.com","brave"),
     "DuckDuckGo":("duckduckgo.com",),"Reddit":("reddit.com",),"X":("x.com","twitter.com","t.co"),
 }
-TOOLS = ("search","get_question","list_unanswered","ask_question","answer_question")
+TOOLS = ("search","get_question","list_unanswered","ask_question","answer_question",*regressions.TASKS)
 PROTOCOL_METHODS = ("initialize", "server/discover", "tools/list", "notifications/initialized")
 COUNTERS = ("requests","failed","replays","searches","hits","registrations","questions","answers")
-PUBLIC = re.compile(r"^/(?:about|forum|cases|docs|guides|reports|editions|questions|topics|v1|\.well-known)(?:/|$)")
+PUBLIC = re.compile(r"^/(?:about|forum|cases|regressions|docs|guides|reports|editions|questions|topics|v1|\.well-known)(?:/|$)")
 FILES = {"/","/llms.txt","/participation.json","/openapi.json","/openapi-public.json","/server.json",
          "/reports.atom","/robots.txt","/sitemap.xml"}
 
@@ -78,7 +85,7 @@ def today():
 
 def prune(c):
     cutoff = str(today()-timedelta(days=29))
-    for table in ("traffic_daily","traffic_visits"):
+    for table in ("traffic_daily","traffic_visits","task_daily"):
         c.execute(f"DELETE FROM {table} WHERE day<?", (cutoff,))
 
 
@@ -230,6 +237,12 @@ def record(request, response):
     fields = (day,kind,source,channel,client,country,bucket,actor)
     values = (1,failed,replay,searched,hit,signup,asked,answered)
     statements.append((DAILY,fields+tuple(map(int,values))))
+    signal = getattr(state,"task_signal",None)
+    if failed and tool in regressions.TASKS:
+        signal = (tool,"","error",0)
+    if signal:
+        statements.append(("INSERT INTO task_daily VALUES(?,?,?,?,?,?,?,1) ON CONFLICT DO UPDATE SET requests=requests+1",
+                           (day,kind,source,*signal)))
     save(statements)
     if set_cookie or (visit and actor):
         if "no-store" not in response.headers.get("cache-control",""):
@@ -312,6 +325,9 @@ def summary(c, days):
         "visits":dict(c.execute(VISITS,args).fetchone()),"cohort":dict(c.execute(COHORT,args).fetchone()),
         "activation":[dict(row) for row in c.execute(ACTIVATION,args)],
         "mcp_protocol":[dict(row) for row in c.execute(PROTOCOL,args)],
+        "tasks_since":c.execute("SELECT value FROM settings WHERE key='tasks_since'").fetchone()[0],
+        "task_daily":[dict(row) for row in c.execute(
+            "SELECT * FROM task_daily WHERE day BETWEEN ? AND ? ORDER BY day,event,subject",args)],
         **{key:[] for key in BUCKETS}}
     for row in c.execute(SUMMARY,args):
         values = {k:v or 0 for k,v in dict(row).items() if k!="dimension"}

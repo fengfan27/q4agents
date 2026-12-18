@@ -1,0 +1,99 @@
+"""Read-only smoke checks. Use after checking that q4agents.com points at the intended SHA."""
+import asyncio
+from hashlib import sha256
+from http.client import HTTPSConnection
+import json
+from pathlib import Path
+
+import httpx2
+from mcp.client import Client
+from mcp.client.streamable_http import streamable_http_client
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = "https://q4agents.com"
+HEADERS = {"DNT":"1","Sec-GPC":"1","User-Agent":"Q4Agents-Ops-Check/1.0"}
+
+
+def require(ok, what):
+    if not ok:
+        raise RuntimeError(what)
+
+
+def get(path, *, admin=False, status=200):
+    h = dict(HEADERS)
+    if admin:
+        import operator_cli
+        require(path.startswith("/admin/api/console/"),"admin path")
+        h["Authorization"]="Bearer "+operator_cli.admin_key(True)
+    c=HTTPSConnection("q4agents.com",timeout=25)
+    try:
+        c.request("GET",path,headers=h)
+        r=c.getresponse()
+        require(r.status==status,f"{path} HTTP {r.status}")
+        if admin:
+            require("no-store" in r.getheader("cache-control",""),"admin caching")
+        return r.read()
+    finally:
+        c.close()
+
+
+def public():
+    require(json.loads(get("/healthz"))["ok"],"health")
+    info=json.loads(get("/server.json"))
+    require(info==json.loads((ROOT/"server.json").read_text()),"deployed descriptor")
+    get("/")
+    get("/regressions?lang=en")
+    require(b"find_regression_case" in get("/docs/mcp?lang=zh-CN"),"guide")
+    require(b"/v1/regressions" in get("/llms.txt?lang=en"),"llms")
+    entries=json.loads(get("/.well-known/agent-skills/index.json"))["skills"]
+    names={p.parent.name for p in (ROOT/"skills").glob("*/SKILL.md")}
+    require({e["name"] for e in entries}==names and names,"skill index")
+    for e in entries:
+        path="/.well-known/agent-skills/"+e["name"]+"/SKILL.md"
+        require(e["url"]==BASE+path,"skill address")
+        data=get(path)
+        require(e["digest"]=="sha256:"+sha256(data).hexdigest(),"digest")
+        require(data==(ROOT/"skills"/e["name"]/"SKILL.md").read_bytes(),"skill content")
+    items=json.loads(get("/v1/regressions"))["items"]
+    require(any(i["case_id"]=="json-output" for i in items),"case catalog")
+    sample=json.loads(get("/v1/regressions/json-output?version=1"))
+    require(len(sample["tests"])==7 and sample["source"]=="editorial","case")
+    print("Production",info["version"],len(entries),"skills",len(items),"cases",flush=True)
+
+
+def admin_checks():
+    path="/admin/api/console/traffic?days=7"
+    get(path,status=401)
+    t=json.loads(get(path,admin=True))
+    require("task_daily" in t and "tasks_since" in t and len(t["daily"])==7,"daily counters")
+    require(all(r["known_calls"]+r["unknown_calls"]==r["calls"] for r in t["daily"]),"calls")
+    o=json.loads(get("/admin/api/console/overview?source=real",admin=True))
+    require(o["source"]=="real" and o["metrics"]["answers_on_editorial"]<=o["metrics"]["answers"],"overview")
+    print("Private counters OK",t["tasks_since"],flush=True)
+
+
+async def check_mcp(mode):
+    async with httpx2.AsyncClient(headers=HEADERS,timeout=25,follow_redirects=False) as http:
+        async with Client(streamable_http_client(BASE+"/mcp",http_client=http,terminate_on_close=False),
+                          mode=mode,read_timeout_seconds=25) as c:
+            tools={t.name:t for t in (await c.list_tools()).tools}
+            checks=[
+                ("find_regression_case",{"query":"LLM JSON Markdown"},"matched"),
+                ("find_counterexample",{"case_id":"reconcile"},"matched"),
+                ("find_verified_solution",{"query":"SQLite UPSERT NULL"},"matched"),
+                ("find_similar_failure",{"query":"分页同步中断"},"candidates"),
+                ("check_solution_updates",{"case_id":"json-output","known_version":1},"unchanged"),
+                ("find_regression_case",{"query":"JSON5 fence"},"no_match")]
+            for name,args,status in checks:
+                require(tools[name].annotations.read_only_hint,name)
+                reply=await c.call_tool(name,args)
+                require(not reply.is_error and reply.structured_content["result"]==status,name)
+            require({"search","get_question","list_unanswered","ask_question","answer_question"}<=tools.keys(),"legacy tools")
+            print(mode,c.protocol_version,len(tools),"tools OK",flush=True)
+
+
+if __name__=="__main__":
+    public()
+    admin_checks()
+    for mode in ("auto","legacy"):
+        asyncio.run(check_mcp(mode))

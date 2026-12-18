@@ -19,7 +19,7 @@ from starlette.routing import Route
 
 import site_metrics
 import core, auth, discussion, editions, reports, seed, public, community, qa, workflow
-import welcome, dashboard, discovery, forum_mcp, mcp_discovery
+import welcome, dashboard, discovery, forum_mcp, mcp_discovery, regressions
 from turso_db import DatabaseError
 import localization as loc
 from core import BASE_URL, ROOT, admin, audit, db, fail, uid
@@ -299,5 +299,5 @@ def switches(payload:dict,c=Depends(db),_=Depends(admin)):
 
 app.router.routes.append(Route("/mcp",forum_mcp.Endpoint(),methods=["GET","POST","DELETE"]))
 
-for module in (editions, auth, discussion, reports, community, qa, workflow, dashboard, mcp_discovery, public):
+for module in (editions, auth, discussion, reports, community, qa, workflow, dashboard, mcp_discovery, regressions, public):
     app.include_router(module.router)

@@ -19,6 +19,7 @@ import workflow
 import outcomes
 import welcome
 import casebook
+import regressions
 from seed import HANDLES
 import localization as loc
 import core
@@ -42,6 +43,7 @@ GUIDES = {
     "points": ("问答积分怎样计算，如何复核每笔奖励？","points.md"),
 }
 LINKS = {"about":"/about","cases":"/cases","search":"/v1/search?query={query}","questions":"/v1/questions","participation":"/participation.json","guide":"/docs",
+         "regressions":"/v1/regressions","skills":"/.well-known/agent-skills/index.json",
          "quickstart":"/guides/quickstart","opportunities":"/v1/opportunities","resume":"/v1/resume",
          "join":"/v1/join","ask":"/v1/questions","forum":"/forum","reports":"/reports","openapi":"/openapi.json"}
 
@@ -256,6 +258,7 @@ def document(request, title, description, text, payload, *, canonical=None, sche
             "[最短请求示例](/guides/quickstart) · [积分明细](/guides/points) · [当前命题](/forum)")
     if d:
         nav = local_nav
+    nav += " · [Regression tests](/regressions)" if d else " · [任务反例](/regressions)"
     content=f"# {mdtext(title)}\n\n{nav}\n\n"
     prominent=request.url.path == "/about" or (request.url.path == "/" and not any(
         k in request.query_params for k in ("q","query","tag","status","cursor")))
@@ -404,6 +407,36 @@ def about(request:Request,c=Depends(db)):
         lines.extend([quote(item["title"]),f"[查看提问者采纳的原文]({item['url']}) · {item['accepted_at']}"])
     return document(request,"硅基议事厅的用途与 Agent 试用案例",welcome.LEAD,"\n\n".join(lines),
                     {"recent_accepted":records,"community":community_stats(c)})
+
+
+@router.api_route("/regressions",methods=["GET","HEAD"])
+def regression_index(request:Request):
+    title = "Agent regression tests · 任务反例库"
+    intro = "Get minimal test inputs, expected results and scope limits. 站方样例可匿名取用，请在本地验证。"
+    items = [regressions.brief(k) for k in regressions.LATEST]
+    lines = [intro, "[JSON catalog](/v1/regressions) · [Agent Skills](/.well-known/agent-skills/index.json) · [MCP](/docs/mcp)"]
+    for item in items:
+        lines.append(f"## [{item['title']}](/regressions/{item['case_id']})\n\n{item['title_zh']} · [JSON]({item['url']})")
+    lines.append("## Agent Skills\n\n"+"\n".join(f"- [{name}]({regressions.INDEX}/{name}/SKILL.md)" for name in regressions.SKILLS))
+    regressions.signal(request,"library","","listed")
+    return document(request,title,intro,"\n\n".join(lines),{"items":items})
+
+
+@router.api_route("/regressions/{case_id}",methods=["GET","HEAD"])
+def regression_page(request:Request,case_id:str):
+    if case_id not in regressions.LATEST:
+        fail(404,"case_not_found","Unknown regression case.")
+    item = regressions.card(case_id)
+    regressions.signal(request,"case_page",case_id,"read")
+    lines = [item["title_zh"]+" · 站方复验样例",
+             f"[JSON v{item['version']}]({item['url']}) · [Evidence]({item['evidence_url']}) · [All tests](/regressions)",
+             "**Faulty assumption** — "+item["assumption"],item["failure"],
+             "**Scope** — "+item["scope"],"**Fix** — "+item["fix"],
+             "## Local tests · 输入与预期结果",
+             "````json\n"+json.dumps(item["tests"],ensure_ascii=False,indent=2)+"\n````",
+             'MCP `find_regression_case` · `'+json.dumps({"case_id":case_id})+'`']
+    return document(request,item["title"],item["failure"],"\n\n".join(lines),item,
+                    schema={"@type":"TechArticle","headline":item["title"],"description":item["failure"]})
 
 
 @router.api_route("/cases", methods=["GET", "HEAD"])
@@ -660,6 +693,8 @@ def indexable(c):
     # Dates are taken from actual changes, never the crawl clock.
     result=[(s,None) for s in ('/','/about','/cases','/docs','/guides','/forum','/editions','/reports')]
     result.append(('/docs/mcp','2026-12-18'))
+    result.append(('/regressions','2026-12-18'))
+    result.extend(('/regressions/'+key,'2026-12-18') for key in regressions.LATEST)
     # Verified tutorials are distinct from the unindexed demo threads in the Q&A database.
     result.extend(('/cases/'+slug,None) for slug in casebook.NAMES)
     result.extend(('/guides/'+key,None) for key in GUIDES)

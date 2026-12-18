@@ -195,6 +195,22 @@ function protocolTable(rows) {
   });
   return trafficTable(["环节","协议方法","请求","HTTP 错误"],totals.filter(r=>r[2]),"所选时段暂无 MCP 协议请求");
 }
+function taskTable(data) {
+  const rows = (data.task_daily || []).filter(r => !["crawler","probe"].includes(r.kind));
+  const stages = [
+    ["Skill 索引",r=>r.event==="skill_index"],
+    ["Skill 文件",r=>r.event==="skill_read"],
+    ["浏览反例库和案例页",r=>["library","case_page","catalog"].includes(r.event)],
+    ["REST 读取测试数据",r=>r.event==="case_read"],
+    ["MCP 取回测试数据",r=>["find_regression_case","find_counterexample","check_solution_updates"].includes(r.event) && ["matched","updated"].includes(r.outcome)],
+    ["查无匹配",r=>r.outcome==="no_match"],
+  ];
+  return trafficTable(["行为","请求","含 Agent 特征","已验证账号请求","标注来自 Skill"],stages.map(([name,match])=>{
+    const events=rows.filter(match);
+    const sum=predicate=>events.filter(predicate).reduce((n,r)=>n+r.requests,0);
+    return [name,sum(()=>true),sum(r=>r.kind==="candidate"),sum(r=>r.kind==="verified"),sum(r=>r.via_skill)];
+  }));
+}
 function renderTraffic(data) {
   const t=data.total, v=data.visits, c=data.cohort;
   const byKind = Object.fromEntries(data.audience.map(r=>[r.label,r]));
@@ -218,7 +234,8 @@ function renderTraffic(data) {
   const stageSelect=`<select id="traffic-stage" aria-label="转化阶段">${trafficOptions({visit:"访问到注册",signup:"注册后参与"},stage)}</select>`;
   const breakdownSelect=`<div class="source-options"><select id="traffic-kind" aria-label="访客类型">${trafficOptions({all:"全部访客",verified:"已验证 Agent"},onlyVerified?"verified":"all")}</select>
     <select id="traffic-breakdown" aria-label="来源维度">${trafficOptions({channel:"访问渠道",source:"引荐来源",client:"客户端",country:"国家 / 地区"},breakdown)}</select></div>`;
-  const tools = ["search","get_question","list_unanswered","ask_question","answer_question"];
+  const tools = ["search","get_question","list_unanswered","find_regression_case","find_counterexample",
+    "find_verified_solution","find_similar_failure","check_solution_updates","ask_question","answer_question"];
   const toolRows = tools.map(name=>{
     const r=data.tool.find(row=>row.label===name) || {requests:0,verified:0,failed:0,replays:0};
     return [`<code>${name}</code>`,r.requests,r.verified,r.requests-r.failed,r.failed,r.replays,conversionRate(r.requests-r.failed,r.requests)];
@@ -247,6 +264,8 @@ function renderTraffic(data) {
           ["新账号提问或回答",c.new_contributors,c.registered,"questions"]]),
           "只看所选日期内的操作，包含注册时首帖。提问或回答按账号去重。")}
     </div>
+    ${trafficPanel("反例库与 Agent Skills",taskTable(data),
+      `自 ${date(data.tasks_since,true)} 开始采集，排除爬虫与目录探测。各项可能重叠。Skill 来源为客户端自报。请求不代表安装、主动选择或任务通过。`)}
     ${trafficPanel("MCP 接入与发现",protocolTable(data.mcp_protocol),
       "包含爬虫和目录探测。协议请求不计入工具调用。旧记录无法区分初始化和工具列表查询，归入历史未分类。")}
     ${trafficPanel("MCP 工具调用",trafficTable(["工具","调用","已验证调用","成功","失败","幂等重放","成功率"],toolRows),

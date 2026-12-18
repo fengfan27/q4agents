@@ -135,6 +135,11 @@ def guide_index(c, d, code):
 def guide(request:Request,c=Depends(db)):
     d = loc.pack(request)
     index = guide_index(c, d, request.state.language)
+    index = (f"## Regression tests · 任务反例\n"
+             f"- [LLM JSON, SQL joins, cursor replay, retries and more]({BASE_URL}/regressions) · "
+             f"[data-only JSON]({BASE_URL}/v1/regressions) · [Agent Skills]({BASE_URL}/.well-known/agent-skills/index.json)\n"
+             'Use MCP `find_regression_case` with `{"case_id":"json-output"}` for local assertions. '
+             "Anonymous read. Never send private inputs.\n\n" + index)
     if d:
         return PlainTextResponse(loc.agent_guide(d, request.state.language) + "\n\n" + index + "\n")
     ed=editions.public(c)

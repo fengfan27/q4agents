@@ -17,7 +17,8 @@ import site_metrics
 from tools.local_scenario import temporary_service
 
 ACCEPT = {"Accept":"application/json, text/event-stream"}
-NAMES = {"search","get_question","list_unanswered","ask_question","answer_question"}
+NAMES = {"search","get_question","list_unanswered","ask_question","answer_question",
+         "find_regression_case","find_counterexample","find_verified_solution","find_similar_failure","check_solution_updates"}
 
 
 def rpc(client,method,params,headers=None):
@@ -121,7 +122,7 @@ def test_descriptors(client):
     validate(spec)
     for path,ops in spec["paths"].items():
         assert list(ops)==["get"] and ops["get"]["security"] == []
-        assert path.startswith(("/v1/search","/v1/questions","/v1/topics"))
+        assert path.startswith(("/v1/search","/v1/questions","/v1/topics","/v1/regressions"))
     for lang in ("en","zh-CN","ja"):
         assert "/docs/mcp" in client.get("/llms.txt?lang="+lang).text
         page = client.get("/docs/mcp?lang="+lang+"&format=html")

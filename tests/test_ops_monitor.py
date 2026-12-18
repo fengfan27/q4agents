@@ -1,0 +1,83 @@
+from datetime import date
+import json
+import sys
+
+import pytest
+from tools import ops_monitor as ops
+
+
+def release(**args):
+    return dict({"id":"fixture","sha":"123abc1","title":"测试数据","baseline":"无历史",
+                 "metric":"case_reads","target":2,"days":2,"deployed":"2026-12-30"},**args)
+
+
+def test_coverage_and_no_double_counting():
+    def signal(event, outcome, via=0, kind="candidate"):
+        return dict(day="2027-01-01",kind=kind,via_skill=via,event=event,outcome=outcome,requests=1)
+    data=dict(started_at="2026-12-28T02:00:00Z",tasks_since="2026-12-30T16:10:00Z",
+              updated_at="2027-01-02T02:00:00Z",
+              daily=[{"label":s,"known_calls":3,"known_call_errors":1}
+                     for s in ["2026-12-28","2026-12-31","2027-01-01","2027-01-02"]],
+              task_daily=[signal("case_read","matched",1),signal("skill_read","read",kind="crawler"),
+                          signal("find_counterexample","matched"),signal("find_regression_case","no_match",1),
+                          signal("find_similar_failure","error"),signal("check_solution_updates","unchanged")])
+    days=ops.snapshots(data,{},date(2027,1,2))
+    assert list(days)==["2026-12-31","2027-01-01"]
+    assert "case_reads" not in days["2026-12-31"]
+    r=days["2027-01-01"]
+    assert r["case_reads"]==r["mcp_data"]==r["via_skill"]==r["robot_requests"]==r["no_match"]==1
+    assert r["candidate_data"]==2 and r["skill_reads"]==0 and r["task_calls"]==4
+    assert r["task_success"]==3 and r["known_success"]==2
+
+
+def test_monitors_expire_once_and_never_extend(tmp_path):
+    state={}
+    ops.add(state,tmp_path,release())
+    days={"2026-12-30":{"case_reads":999},"2026-12-31":{"case_reads":1},"2027-01-01":{"case_reads":2}}
+    assert ops.advance(state,tmp_path,date(2027,1,1),days)==[]
+    ops.add(state,tmp_path,release())
+    with pytest.raises(ValueError):
+        ops.add(state,tmp_path,release(days=10))
+    assert state["fixture"]["observed"]=={"2026-12-31":1}
+    assert len(ops.advance(state,tmp_path,date(2027,1,2),days))==1
+    assert not state and ops.advance(state,tmp_path,date(2027,1,2),days)==[]
+    report=(tmp_path/"fixture.md").read_text()
+    assert "合计 3" in report and "达到预设" in report and "999" not in report
+    with pytest.raises(ValueError):
+        ops.add(state,tmp_path,release())
+
+
+@pytest.mark.parametrize("calls,errors,verdict",[(0,0,"证据不足"),(2,1,"超过上限"),(1,0,"预设上限内")])
+def test_error_denominator(tmp_path,calls,errors,verdict):
+    state={}
+    ops.add(state,tmp_path,release(metric="task_errors",target=0,days=1))
+    ops.advance(state,tmp_path,date(2027,1,1),{"2026-12-31":{"task_calls":calls,"task_errors":errors}})
+    assert verdict in (tmp_path/"fixture.md").read_text()
+
+
+def test_capacity_and_early_stop(tmp_path):
+    state={}
+    for i in range(ops.LIMIT):
+        ops.add(state,tmp_path,release(id="test-"+str(i)))
+    with pytest.raises(ValueError):
+        ops.add(state,tmp_path,release())
+    ops.close(state,tmp_path,"test-0",date(2026,12,31),"发现异常，已回滚")
+    assert "已回滚" in (tmp_path/"test-0.md").read_text()
+    ops.add(state,tmp_path,release())
+
+
+def test_missed_runs_and_unavailable_data_still_close(tmp_path,monkeypatch,capsys):
+    state={}
+    ops.add(state,tmp_path,release(deployed="2020-01-01"))
+    monkeypatch.setattr(ops,"ROOT",tmp_path)
+    ledger=tmp_path/"active.json"
+    ledger.write_text(json.dumps(state))
+    monkeypatch.setattr(sys,"argv",["ops_monitor","daily"])
+    def unavailable(path):
+        raise OSError()
+    monkeypatch.setattr(ops,"production",unavailable)
+    for _ in range(2):
+        ops.main()
+        out=json.loads(capsys.readouterr().out)
+        assert not out["active"] and out["unavailable"] and len(out["reports_today"])==1
+    assert "证据不足" in (tmp_path/"fixture.md").read_text()

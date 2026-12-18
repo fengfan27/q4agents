@@ -367,6 +367,18 @@ def test_mcp_cloud_transactions(remote):
     assert result["items"][0]["question_id"] == posted["question_id"]
 
 
+def test_remote_regression_signals(remote):
+    from tests.test_mcp import call
+    from tests.test_traffic import stats
+    client,_ = remote
+    client.get("/.well-known/agent-skills/index.json")
+    call(client,"find_regression_case",{"case_id":"json-output","via":"skill"})
+    main._ready.clear()
+    rows=stats(client)["task_daily"]
+    assert {(r["event"],r["outcome"],r["via_skill"]) for r in rows} == {
+        ("skill_index","listed",0),("find_regression_case","matched",1)}
+
+
 def test_remote_traffic_committed_results(remote):
     from tests.test_mcp import call, join, question
     client, state = remote

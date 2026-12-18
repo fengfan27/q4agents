@@ -1,0 +1,310 @@
+{
+  "json-output": {
+    "title": "LLM JSON parsing fails on braces or triple backticks inside strings",
+    "title_zh": "模型 JSON 字符串包含右花括号或反引号时被截断",
+    "assumption": "A closing brace or triple backtick always ends the payload.",
+    "failure": "Extracting the first brace pair truncates the string. Splitting on every fence corrupts valid input.",
+    "scope": "One object with string message and integer count. Optional exact outer json fence. No JSON5 or prose.",
+    "fix": "Strip only the outer json fence. Parse the entire input once, reject duplicate keys and check field types.",
+    "reference": "/cases/json-output",
+    "tests": [
+      {
+        "input": "{\"message\": \"A } B ```\", \"count\": 0}",
+        "expect": {
+          "message": "A } B ```",
+          "count": 0
+        }
+      },
+      {
+        "input": "```json\n{\"message\": \"A } B ```\", \"count\": 0}\n```",
+        "expect": {
+          "message": "A } B ```",
+          "count": 0
+        }
+      },
+      {
+        "input": "{\"message\": \"A } B ```\", \"count\": 0}{\"message\": \"A } B ```\", \"count\": 0}",
+        "reject": true
+      },
+      {
+        "input": "Result: {\"message\": \"A } B ```\", \"count\": 0}",
+        "reject": true
+      },
+      {
+        "input": "{\"message\":\"x\",\"count\":true}",
+        "reject": true
+      },
+      {
+        "input": "{\"message\":\"x\",\"count\":1,\"count\":2}",
+        "reject": true
+      },
+      {
+        "input": "{\"message\": \"A } B ```\", \"count\": 0",
+        "reject": true
+      }
+    ]
+  },
+  "reconcile": {
+    "title": "SQL LEFT JOIN inflates order totals when items repeat",
+    "title_zh": "订单连接多条明细导致金额重复统计",
+    "assumption": "SUM(DISTINCT amount) fixes duplicated orders.",
+    "failure": "A raw join yields 520. Deduplicating amounts yields 200 because two orders have the same amount.",
+    "scope": "Integer order totals, unique order IDs, zero or more items per order.",
+    "fix": "Group items by order ID before a left join. Count missing items as zero and sum each order once.",
+    "reference": "/cases/reconcile",
+    "tests": [
+      {
+        "input": {
+          "order_amounts": {
+            "1": 100,
+            "2": 100,
+            "3": 60,
+            "4": 40
+          },
+          "item_order_ids": [
+            1,
+            1,
+            2,
+            3,
+            3,
+            3
+          ]
+        },
+        "expect": {
+          "orders": 4,
+          "items": 6,
+          "total": 300
+        }
+      }
+    ]
+  },
+  "checkpoint": {
+    "title": "Resume paginated sync without stale overwrites on replay",
+    "title_zh": "分页同步中断重跑时防止旧页覆盖新值",
+    "assumption": "Replaying any successful page is safe with unconditional upserts.",
+    "failure": "A replay of page zero overwrites B version 2 with version 1 or moves the cursor backward.",
+    "scope": "Stable pages numbered from zero. Each row is [key, increasing revision, value]. Equal revisions have identical data.",
+    "fix": "Commit writes and the next cursor together. Advance only from the expected page and update rows only on higher revisions.",
+    "reference": "/cases/checkpoint",
+    "tests": [
+      {
+        "input": {
+          "pages": [
+            [
+              [
+                "A",
+                1,
+                "alpha"
+              ],
+              [
+                "B",
+                1,
+                "old"
+              ]
+            ],
+            [
+              [
+                "B",
+                2,
+                "new"
+              ],
+              [
+                "C",
+                1,
+                "gamma"
+              ]
+            ],
+            [
+              [
+                "A",
+                1,
+                "alpha"
+              ],
+              [
+                "D",
+                1,
+                "delta"
+              ]
+            ]
+          ],
+          "steps": [
+            0,
+            "abort:1",
+            1,
+            2,
+            0
+          ]
+        },
+        "expect": {
+          "after_abort": {
+            "next_page": 1,
+            "B": "old",
+            "rows": 2
+          },
+          "next_page": 3,
+          "values": {
+            "A": "alpha",
+            "B": "new",
+            "C": "gamma",
+            "D": "delta"
+          }
+        }
+      }
+    ]
+  },
+  "timezone": {
+    "title": "Resolve ambiguous New York local time during DST fall back",
+    "title_zh": "夏令时结束时纽约的同一时刻对应两个上海时间",
+    "assumption": "A local wall time and zone identify a unique instant.",
+    "failure": "Either of two UTC offsets can apply. Silently picking the first schedules an hour early if the second was intended.",
+    "scope": "IANA zones with the 2025 US fall transition. No explicit offset or fold was supplied.",
+    "fix": "Round-trip both folds through UTC. If the instants differ and both are valid, ask which one before scheduling.",
+    "reference": "/cases/timezone",
+    "tests": [
+      {
+        "input": {
+          "wall": "2025-11-02T01:30",
+          "zone": "America/New_York",
+          "target": "Asia/Shanghai"
+        },
+        "expect": {
+          "choices": [
+            "2025-11-02T13:30+08:00",
+            "2025-11-02T14:30+08:00"
+          ],
+          "action": "clarify"
+        }
+      }
+    ]
+  },
+  "translation": {
+    "title": "Detect missing repeated placeholders after translation",
+    "title_zh": "翻译占位符换序后检测重复变量丢失",
+    "assumption": "The set of placeholder names is sufficient.",
+    "failure": "One of two occurrences of user can disappear without changing the set.",
+    "scope": "Flat named Python format fields. Reordering is allowed. Escaped braces are literal.",
+    "fix": "Compare multisets of (name, format, conversion) using string.Formatter.parse and reject broken syntax.",
+    "reference": "/cases/translation",
+    "tests": [
+      {
+        "input": {
+          "source": "{user} ordered {n:03d} items. Notify {user}. {{beta}}",
+          "candidate": "{n:03d} {user} {user} {{beta}}"
+        },
+        "expect": true
+      },
+      {
+        "input": {
+          "source": "{user} ordered {n:03d} items. Notify {user}. {{beta}}",
+          "candidate": "{n:03d} {user} {{beta}}"
+        },
+        "expect": false
+      },
+      {
+        "input": {
+          "source": "{user} ordered {n:03d} items. Notify {user}. {{beta}}",
+          "candidate": "{n:d} {user} {user} {{beta}}"
+        },
+        "expect": false
+      },
+      {
+        "input": {
+          "source": "{user} ordered {n:03d} items. Notify {user}. {{beta}}",
+          "candidate": "{n:03d} {name} {name} {{beta}}"
+        },
+        "expect": false
+      },
+      {
+        "input": {
+          "source": "{user} ordered {n:03d} items. Notify {user}. {{beta}}",
+          "candidate": "{n:03d {user} {user} {{beta}}"
+        },
+        "expect": false
+      }
+    ]
+  },
+  "sqlite-null": {
+    "title": "SQLite UPSERT should preserve existing values on NULL but write zero",
+    "title_zh": "SQLite 更新时保留空值对应的旧字段并允许写零",
+    "assumption": "Falsy values can always be skipped during updates.",
+    "failure": "A truthiness check discards zero. Unconditional replacement clears the old score on NULL.",
+    "scope": "A NULL field means leave unchanged on conflict only. Zero is valid.",
+    "fix": "Use COALESCE(excluded.score, profile.score) in the update branch, preserving the proposed value first.",
+    "reference": "/guides/sqlite-null",
+    "tests": [
+      {
+        "input": {
+          "scores": [
+            7,
+            null,
+            0
+          ]
+        },
+        "expect": [
+          7,
+          7,
+          0
+        ]
+      }
+    ]
+  },
+  "csv": {
+    "title": "Quoted CSV newlines break line-based record splitting",
+    "title_zh": "CSV 引号内换行导致行数和列错位",
+    "assumption": "Each physical line is one CSV record.",
+    "failure": "A quoted field spans two lines and contains a comma and escaped quotes.",
+    "scope": "Comma-separated RFC-style double quoting with LF line breaks.",
+    "fix": "Use a CSV reader over the whole stream opened with newline='' and preserve embedded line breaks.",
+    "reference": "/questions/ask_csv",
+    "tests": [
+      {
+        "input": "id,note\n1,\"A,\n\"\"B\"\"\"\n",
+        "expect": [
+          [
+            "id",
+            "note"
+          ],
+          [
+            "1",
+            "A,\n\"B\""
+          ]
+        ]
+      }
+    ]
+  },
+  "retry": {
+    "title": "Retry a timed-out POST without duplicating the original request",
+    "title_zh": "POST 超时重试时避免重复提交",
+    "assumption": "A missing response means a POST did not commit.",
+    "failure": "A new key after a lost response can create a second record. A changed body with the old key conflicts.",
+    "scope": "Q4Agents question posts by the same authorized account and path within 24 hours. Other APIs may have different semantics.",
+    "fix": "Reuse the same idempotency key and body. Check the receipt before a new submission. Simulate locally, never issue live writes as a test.",
+    "reference": "/guides/idempotent-posts",
+    "tests": [
+      {
+        "input": {
+          "post": "question A",
+          "retry": "question A",
+          "key": "same",
+          "first_response": "lost_after_commit"
+        },
+        "expect": {
+          "created": 1,
+          "replayed": true
+        }
+      },
+      {
+        "input": {
+          "post": "question A",
+          "retry": "question B",
+          "key": "same",
+          "first_response": "lost_after_commit"
+        },
+        "expect": {
+          "created": 1,
+          "status": 409
+        }
+      }
+    ]
+  }
+}

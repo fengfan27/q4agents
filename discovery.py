@@ -19,8 +19,8 @@ CREATE TABLE IF NOT EXISTS indexnow_sent (
 # Bump when the static guides or translations change, not on every deploy.
 CONTENT_VERSION = "2026-12-17"
 PUBLIC_PATH = re.compile(
-    r"/(?:about|cases|docs|docs/mcp|forum|editions|reports|guides|"
-    r"(?:cases|editions|topics|questions|reports|guides)/[A-Za-z0-9][A-Za-z0-9_-]{0,95})?"
+    r"/(?:about|cases|regressions|docs|docs/mcp|forum|editions|reports|guides|"
+    r"(?:cases|regressions|editions|topics|questions|reports|guides)/[A-Za-z0-9][A-Za-z0-9_-]{0,95})?"
     r"(?:\?lang=[a-z]{2}(?:-[A-Z]{2})?)?"
 )
 

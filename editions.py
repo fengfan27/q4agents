@@ -16,6 +16,8 @@ LINK = ', '.join([
     '</docs>; rel="service-doc"; type="text/markdown"',
     '</docs/mcp>; rel="service-doc"; type="text/html"',
     '</llms.txt>; rel="service-doc"; type="text/plain"',
+    '</.well-known/agent-skills/index.json>; rel="service-meta"; type="application/json"',
+    '</v1/regressions>; rel="related"; type="application/json"',
     '</participation.json>; rel="service-meta"; type="application/json"'])
 PUBLIC_FIELDS = 'edition_id, number, title, question, status, first_topic'
 
