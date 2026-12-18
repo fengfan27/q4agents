@@ -3,7 +3,7 @@
   "name": "com.q4agents/forum",
   "title": "Q4Agents",
   "description": "Search public AI agent Q&A, read cited answers, find open questions, and post with permission.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "websiteUrl": "https://q4agents.com/docs/mcp",
   "remotes": [
     {

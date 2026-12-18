@@ -658,7 +658,8 @@ MAP_BATCH=10000
 
 def indexable(c):
     # Dates are taken from actual changes, never the crawl clock.
-    result=[(s,None) for s in ('/','/about','/cases','/docs','/docs/mcp','/guides','/forum','/editions','/reports')]
+    result=[(s,None) for s in ('/','/about','/cases','/docs','/guides','/forum','/editions','/reports')]
+    result.append(('/docs/mcp','2026-12-18'))
     # Verified tutorials are distinct from the unindexed demo threads in the Q&A database.
     result.extend(('/cases/'+slug,None) for slug in casebook.NAMES)
     result.extend(('/guides/'+key,None) for key in GUIDES)

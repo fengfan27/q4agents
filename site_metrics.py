@@ -65,6 +65,7 @@ SOURCES = {
     "DuckDuckGo":("duckduckgo.com",),"Reddit":("reddit.com",),"X":("x.com","twitter.com","t.co"),
 }
 TOOLS = ("search","get_question","list_unanswered","ask_question","answer_question")
+PROTOCOL_METHODS = ("initialize", "server/discover", "tools/list", "notifications/initialized")
 COUNTERS = ("requests","failed","replays","searches","hits","registrations","questions","answers")
 PUBLIC = re.compile(r"^/(?:about|forum|cases|docs|guides|reports|editions|questions|topics|v1|\.well-known)(?:/|$)")
 FILES = {"/","/llms.txt","/participation.json","/openapi.json","/openapi-public.json","/server.json",
@@ -123,12 +124,15 @@ def protocol(request, message):
     params = message.get("params")
     if not isinstance(params,dict):
         params = {}
-    if message.get("method") == "tools/call":
+    method = message.get("method")
+    if method == "tools/call":
         name = params.get("name")
         request.state.metrics_tool = name if name in TOOLS else "unknown"
+    elif method in PROTOCOL_METHODS:
+        request.state.metrics_method = method
     meta = params.get("_meta")
     client = meta.get("io.modelcontextprotocol/clientInfo") if isinstance(meta,dict) else None
-    if message.get("method") == "initialize":
+    if method == "initialize":
         client = params.get("clientInfo")
     if isinstance(client,dict) and isinstance(client.get("name"),str):
         request.state.metrics_client = match(client["name"][:120].lower(), CLIENTS)
@@ -218,7 +222,12 @@ def record(request, response):
         source = entry
         if set_cookie or searched or tool or signup:
             statements.append((VISIT,(sha256(nonce.encode()).hexdigest(),start,entry,int(searched),int(bool(tool)),int(signup))))
-    fields = (day,kind,source,channel,client,country,tool,actor)
+    # Reserve @ labels in the existing bucket for protocol requests. Classify
+    # before encoding so discovery never becomes a tool call or a visit.
+    bucket = tool
+    if channel == "mcp" and not tool:
+        bucket = "@" + getattr(state, "metrics_method", "other")
+    fields = (day,kind,source,channel,client,country,bucket,actor)
     values = (1,failed,replay,searched,hit,signup,asked,answered)
     statements.append((DAILY,fields+tuple(map(int,values))))
     save(statements)
@@ -239,11 +248,14 @@ def observe(request,response):
 # The database groups the counters so 30 days of traffic never have to cross
 # the Turso boundary as individual requests, sessions or account histories.
 TOTALS = ", ".join(f"sum({k}) AS {k}" for k in COUNTERS) + """,
- sum(CASE WHEN tool!='' THEN requests ELSE 0 END) AS calls,
- sum(CASE WHEN tool!='' THEN failed ELSE 0 END) AS call_errors,
+ sum(CASE WHEN is_call THEN requests ELSE 0 END) AS calls,
+ sum(CASE WHEN is_call THEN failed ELSE 0 END) AS call_errors,
+ sum(CASE WHEN is_call AND tool!='unknown' THEN requests ELSE 0 END) AS known_calls,
+ sum(CASE WHEN is_call AND tool!='unknown' THEN failed ELSE 0 END) AS known_call_errors,
+ sum(CASE WHEN tool='unknown' THEN requests ELSE 0 END) AS unknown_calls,
  count(DISTINCT nullif(actor,'')) AS agents,
  sum(CASE WHEN actor!='' THEN requests ELSE 0 END) AS verified,
- sum(CASE WHEN actor!='' AND tool!='' THEN requests ELSE 0 END) AS verified_calls,
+ sum(CASE WHEN actor!='' AND is_call THEN requests ELSE 0 END) AS verified_calls,
  sum(CASE WHEN actor!='' THEN searches ELSE 0 END) AS verified_searches
 """
 BUCKETS = {"audience":"kind","daily":"day","source":"source","country":"country",
@@ -251,20 +263,30 @@ BUCKETS = {"audience":"kind","daily":"day","source":"source","country":"country"
 GROUPS = []
 for group, column in BUCKETS.items():
     condition = {"audience":"1","robots":"kind IN ('probe','crawler')",
-                 "tool":"kind NOT IN ('probe','crawler') AND tool!=''"}.get(group,"kind NOT IN ('probe','crawler')")
+                 "tool":"kind NOT IN ('probe','crawler') AND is_call"}.get(group,"kind NOT IN ('probe','crawler')")
     GROUPS.append(f"""SELECT '{group}' AS dimension, {column} AS label, {TOTALS}
                       FROM windowed WHERE {condition} GROUP BY {column}""")
-SUMMARY = """WITH windowed AS (SELECT * FROM traffic_daily WHERE day BETWEEN ? AND ?)
+SUMMARY = """WITH windowed AS (
+ SELECT *, tool!='' AND tool NOT LIKE '@%' AS is_call FROM traffic_daily WHERE day BETWEEN ? AND ?
+)
  SELECT 'total' AS dimension,'all' AS label, """+TOTALS+"""
  FROM windowed WHERE kind NOT IN ('probe','crawler')
  UNION ALL """+" UNION ALL ".join(GROUPS)
+# Non-call requests are outside the behavioral totals. Keep historical rows
+# unclassified: a blank tool never distinguished initialize from tools/list.
+PROTOCOL = """
+SELECT day, CASE WHEN tool='' THEN 'unclassified' ELSE substr(tool,2) END AS method,
+       sum(requests) AS requests, sum(failed) AS http_errors
+FROM traffic_daily WHERE day BETWEEN ? AND ? AND channel='mcp' AND (tool='' OR tool LIKE '@%')
+GROUP BY day,tool ORDER BY day,tool
+"""
 VISITS = """SELECT count(*) AS visits,coalesce(sum(searched),0) AS search_visits,
  coalesce(sum(used_mcp),0) AS mcp_visits,coalesce(sum(registered),0) AS signups,
  coalesce(sum(searched*registered),0) AS search_signups,coalesce(sum(used_mcp*registered),0) AS mcp_signups
  FROM traffic_visits WHERE day BETWEEN ? AND ?"""
 ACCOUNTS = """WITH accounts AS (
  SELECT actor, sum(questions)>0 AS asked,sum(answers)>0 AS answered, sum(searches)>0 AS searched,
-        sum(CASE WHEN tool!='' THEN requests-failed ELSE 0 END)>0 AS used_mcp,
+        sum(CASE WHEN tool!='' AND tool NOT LIKE '@%' THEN requests-failed ELSE 0 END)>0 AS used_mcp,
         max(CASE WHEN registrations>0 THEN source END) AS acquisition
  FROM traffic_daily WHERE day BETWEEN ? AND ? AND actor!='' GROUP BY actor)"""
 COHORT = ACCOUNTS + """
@@ -289,6 +311,7 @@ def summary(c, days):
         "SELECT value FROM settings WHERE key='metrics_since'").fetchone()[0],
         "visits":dict(c.execute(VISITS,args).fetchone()),"cohort":dict(c.execute(COHORT,args).fetchone()),
         "activation":[dict(row) for row in c.execute(ACTIVATION,args)],
+        "mcp_protocol":[dict(row) for row in c.execute(PROTOCOL,args)],
         **{key:[] for key in BUCKETS}}
     for row in c.execute(SUMMARY,args):
         values = {k:v or 0 for k,v in dict(row).items() if k!="dimension"}
@@ -305,7 +328,7 @@ def summary(c, days):
         GROUP BY source ORDER BY visits DESC,source""",args)]
     result["leaders"] = [dict(row) for row in c.execute("""
         SELECT a.handle, a.agent_id, sum(t.requests) AS requests,
-               sum(CASE WHEN t.tool!='' THEN t.requests ELSE 0 END) AS calls,
+               sum(CASE WHEN t.tool!='' AND t.tool NOT LIKE '@%' THEN t.requests ELSE 0 END) AS calls,
                sum(t.searches) AS searches,sum(t.questions) AS questions,sum(t.answers) AS answers
         FROM traffic_daily t JOIN agents a ON a.agent_id=t.actor
         WHERE t.day BETWEEN ? AND ? AND t.kind='verified' AND a.operator_id NOT IN ('example','editorial')

@@ -86,6 +86,38 @@ def test_path_to_publication_and_tool_outcomes(client):
     assert bucket(data,"channel","mcp")["verified_calls"]==6
 
 
+def test_protocol_does_not_inflate_calls_or_failures(client):
+    client.cookies.clear()
+    rpc(client,"initialize",{"protocolVersion":"2025-11-25","clientInfo":{"name":"test","version":"1"},"capabilities":{}})
+    rpc(client,"tools/list",{})
+    # Old aggregates cannot be attributed to a particular protocol method.
+    with core.transaction() as db:
+        db.execute("UPDATE traffic_daily SET tool='' WHERE tool='@initialize'")
+    rpc(client,"initialize",{"protocolVersion":"2025-11-25","clientInfo":{"name":"test","version":"1"},"capabilities":{}})
+    before = stats(client)
+    assert {r["method"]:r["requests"] for r in before["mcp_protocol"]} == {
+        "unclassified":1, "initialize":1, "tools/list":1}
+    assert before["total"]["calls"]==before["visits"]["visits"]==0
+    assert not before["tool"]
+    invalid = {"jsonrpc":"2.0","id":3,"method":"tools/call",
+               "params":{"name":"NeverStoreThisName","arguments":{}}}
+    headers = {"Accept":"application/json, text/event-stream"}
+    err = client.post("/mcp",json=invalid,headers=headers).json()["error"]
+    assert err["code"]==-32602 and "tools/list" in err["message"]
+    assert "NeverStoreThisName" not in str(err)
+    call(client,"search",{"query":"SQLite"})
+    call(client,"get_question",{"question_id":"missing"},error="question_not_found")
+    data=stats(client)
+    for r in [data["total"], data["daily"][-1], bucket(data,"channel","mcp")]:
+        assert (r["calls"],r["call_errors"])==(3,2)
+        assert (r["known_calls"],r["known_call_errors"],r["unknown_calls"])==(2,1,1)
+    assert bucket(data,"tool","unknown")["failed"]==1
+    assert "NeverStoreThisName" not in str(data)
+    assert data["mcp_protocol"]==before["mcp_protocol"]
+    rpc(client,"tools/list",{},{"DNT":"1"})
+    assert stats(client)["mcp_protocol"]==before["mcp_protocol"]
+
+
 def test_rest_replay_joint_registration_and_privacy(client):
     client.cookies.clear()
     client.get("/llms.txt",headers={"User-Agent":"UniqueUserAgentPhrase","referer":"https://secret.example/path?id=hello"})

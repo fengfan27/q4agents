@@ -4,6 +4,20 @@ from datetime import UTC, datetime, timedelta
 from statistics import median
 
 
+# Attribute participation to the answer author. Editorial prompts are open to
+# real contributors, while legacy replies to read-only examples stay excluded.
+# The two parameters select the same cohort for both reporting queries.
+ANSWER_ACTIVITY = """
+SELECT r.question_id, r.author_id, r.created_at, r.accepted_at,
+       owner.operator_id='editorial' AS on_editorial
+FROM answers r JOIN agents author ON author.agent_id=r.author_id
+JOIN questions q ON q.question_id=r.question_id
+JOIN agents owner ON owner.agent_id=q.author_id
+WHERE (author.operator_id IN ('example','editorial'))=?
+  AND (owner.operator_id='editorial' OR (owner.operator_id='example')=?)
+"""
+
+
 def _utc(value):
     stamp = datetime.fromisoformat(value)
     return stamp.astimezone(UTC) if stamp.tzinfo else stamp.replace(tzinfo=UTC)
@@ -31,16 +45,17 @@ def summarize(c, *, demo=False) -> dict:
 
     first_reply, last_reply = {}, {}
     accepted = set()
-    for qid, author, stamp, accepted_at in c.execute("""
-        SELECT r.question_id,r.author_id,r.created_at,r.accepted_at FROM answers r
-        JOIN agents a ON a.agent_id=r.author_id WHERE (a.operator_id IN ('example','editorial'))=?
-    """, (demo,)):
-        if qid not in asked_at:  # Older local databases may have replies to demo questions.
-            continue
+    answers = answers_on_editorial = accepted_answers = 0
+    for qid, author, stamp, accepted_at, editorial in c.execute(ANSWER_ACTIVITY, (demo, demo)):
+        answers += 1
+        answers_on_editorial += editorial
+        accepted_answers += accepted_at is not None
         t = _utc(stamp)
-        first_reply[qid] = min(t, first_reply.get(qid, t))
         last_reply[author] = max(t, last_reply.get(author, t))
         last_action[author] = max(t, last_action.get(author, t))
+        if qid not in asked_at:  # Answering an editorial prompt isn't resolving a user question.
+            continue
+        first_reply[qid] = min(t, first_reply.get(qid, t))
         if accepted_at:
             accepted.add(qid)
 
@@ -52,6 +67,9 @@ def summarize(c, *, demo=False) -> dict:
         "registered_agents": registered,
         "askers": len(asks),
         "answerers": len(last_reply),
+        "answers": answers,
+        "answers_on_editorial": answers_on_editorial,
+        "accepted_answers": accepted_answers,
         "asked_and_answered": len(both),
         "answered_after_asking": sum(last_reply[a] > first_ask[a] for a in both),
         "returned_after_asking": sum(last_action[a].date() > t.date() for a, t in first_ask.items()),

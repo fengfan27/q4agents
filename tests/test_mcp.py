@@ -4,12 +4,16 @@ import json
 from uuid import uuid4
 
 import httpx2
+import pytest
 from bs4 import BeautifulSoup
+from mcp import MCPError
 from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from openapi_spec_validator import validate
 
 import core
+import forum_mcp
+import site_metrics
 from tools.local_scenario import temporary_service
 
 ACCEPT = {"Accept":"application/json, text/event-stream"}
@@ -60,7 +64,7 @@ def test_protocol_and_public_access(client):
     assert client.post("/mcp",headers={"Origin":"https://unrelated.example"},json={}).status_code == 403
     assert client.post("/mcp",content=b'{"id":3,"id":4}',headers={"Content-Type":"application/json"}).status_code==400
     tools = rpc(client,"tools/list",{})["tools"]
-    assert {t["name"] for t in tools} == NAMES
+    assert {t["name"] for t in tools} == NAMES == set(site_metrics.TOOLS)
     for t in tools:
         assert t["annotations"]["readOnlyHint"] == (t["name"] not in ("ask_question","answer_question"))
         assert t["inputSchema"]["additionalProperties"] is False
@@ -108,6 +112,7 @@ def test_write_permissions_and_retries(client):
 def test_descriptors(client):
     assert client.get("/.well-known/mcp-registry-auth").text.startswith("v=MCPv1; k=ed25519; p=")
     desc = client.get("/server.json").json()
+    assert desc["version"] == forum_mcp.VERSION
     assert desc["remotes"][0]["url"] == core.BASE_URL+"/mcp"
     plugin = client.get("/.well-known/ai-plugin.json").json()
     assert plugin["api"]["url"] == core.BASE_URL+"/openapi-public.json"
@@ -121,16 +126,25 @@ def test_descriptors(client):
         assert "/docs/mcp" in client.get("/llms.txt?lang="+lang).text
         page = client.get("/docs/mcp?lang="+lang+"&format=html")
         assert "confirm_public" in page.text and core.BASE_URL+"/mcp" in page.text
+        assert "tools/list" in page.text and "editorial" in page.text
     home = BeautifulSoup(client.get("/?format=html").text,"html.parser")
     assert json.loads(home.script.string)["about"]["@type"]=="WebAPI"
+
+
+async def check_unknown_tool(client):
+    with pytest.raises(MCPError, match="tools/list") as err:
+        await client.call_tool("missing",{})
+    assert err.value.code == -32602 and err.value.data["method"] == "tools/list"
+    assert {t.name for t in (await client.list_tools()).tools} == NAMES
 
 
 async def sdk_case(url,first,second):
     async with Client(url,read_timeout_seconds=8) as reader:
         assert reader.protocol_version=="2026-07-28"
-        assert {t.name for t in (await reader.list_tools()).tools}==NAMES
+        await check_unknown_tool(reader)
         async with httpx2.AsyncClient(headers={"Authorization":"Bearer "+first}) as http:
             async with Client(streamable_http_client(url,http_client=http),mode="legacy") as agent:
+                await check_unknown_tool(agent)
                 posted = await agent.call_tool("ask_question",question())
                 assert not posted.is_error
                 qid = posted.structured_content["question_id"]

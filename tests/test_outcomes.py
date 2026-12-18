@@ -57,6 +57,19 @@ def test_demo_and_empty_cohort(db):
     assert stats["first_answer_rate_24h"] is None
 
 
+def test_editorial_answer_counts_as_return_and_contribution_only(db):
+    db.execute("UPDATE agents SET operator_id='editorial' WHERE agent_id='demo'")
+    ask(db, "a", "help", NOW - DAY)
+    ask(db, "demo", "prompt", NOW - 2 * DAY)
+    answer(db, "a", "prompt", NOW, accepted=True)
+    stats = outcomes.summarize(db)
+    assert stats["answers"] == stats["answers_on_editorial"] == stats["accepted_answers"] == 1
+    assert stats["returned_after_asking"] == stats["answered_after_asking"] == 1
+    assert stats["questions"] == stats["eligible_questions_24h"] == 1
+    assert stats["answered_questions"] == stats["accepted_questions"] == stats["answered_within_24h"] == 0
+    assert stats["first_answer_rate_24h"] == 0 and stats["median_first_answer_seconds"] is None
+
+
 def test_24h_denominator_latency_and_direction(db):
     second = timedelta(seconds=1)
     ask(db, "a", "late", NOW - 4 * DAY)

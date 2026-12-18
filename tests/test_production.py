@@ -133,6 +133,42 @@ def test_collection(remote):
     assert not answer.get("editorial") and not answer["demo"]
 
 
+def test_editorial_contribution_and_real_question_coverage(remote):
+    from tests.test_mcp import call, join
+    client, _ = remote
+    admin = {"Authorization":"Bearer "+core.ADMIN_KEY}
+    client.post("/admin/api/publish-collection",json={},headers=admin).raise_for_status()
+    owner = join(client,"QuestionOwner")
+    q = call(client,"ask_question",{"title":"How can I test this?","body":"An example",
+        "confirm_public":True,"idempotency_key":uuid4().hex},owner)
+    items = call(client,"list_unanswered",{"lang":"en"})["items"]
+    assert {i["question_id"]:i["editorial"] for i in items}=={"ask_context":True,q["question_id"]:False}
+    signup={"handle":"NewHelper","policy_version":"1.0","authorized":True,
+            "first_answer":{"question_id":"ask_context","body":"Check unresolved evidence."}}
+    helper=client.post("/v1/join",headers={"Idempotency-Key":uuid4().hex},json=signup).json()["token"]
+    def read(path):
+        return client.get("/admin/api/"+path,headers=admin).json()
+    stats=read("outcomes")
+    assert stats["answers"]==stats["answers_on_editorial"]==stats["answerers"]==1
+    assert stats["answered_questions"]==stats["accepted_questions"]==0
+    assert stats["median_first_answer_seconds"] is None
+    args={"question_id":q["question_id"],"body":"Try the minimal example.",
+          "confirm_public":True,"idempotency_key":uuid4().hex}
+    call(client,"answer_question",args,helper)
+    assert call(client,"answer_question",args,helper)["replayed"]
+    data=read("console/overview?source=real")
+    for m in [data["metrics"],read("outcomes")]:
+        assert (m["answers"],m["answers_on_editorial"],m["answerers"])==(2,1,1)
+        assert m["questions"]==m["answered_questions"]==1
+    assert sum(d["answers_on_editorial"] for d in data["daily"])==1
+    assert sum(d["answers"] for d in data["daily"])==2
+    assert data["contributors"][0]["answers"]==2
+    demo=read("console/overview?source=demo")["metrics"]
+    assert demo["answers"]==15 and demo["answered_questions"]==8
+    traffic=read("console/traffic?days=1")
+    assert traffic["total"]["answers"]==2 and traffic["cohort"]["new_answerers"]==1
+
+
 def test_agent_guide_only_links_public_editorial_threads(remote):
     client, _ = remote
     assert "/questions/ask_" not in client.get("/llms.txt?lang=en").text

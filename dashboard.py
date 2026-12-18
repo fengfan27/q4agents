@@ -194,20 +194,18 @@ def topic(topic_id: str, c=Depends(db)):
     return result
 
 
-# Contribution and time buckets describe authors, not site visits. As in outcomes,
-# exclude legacy answers to sample questions from real performance.
-ACTIVITY = """
+# Keep the editorial subset out of the ranking sum. It is part of answers.
+ACTIVITY = f"""
 WITH activity AS (
- SELECT author_id,created_at,'question' kind,0 accepted FROM questions
+ SELECT author_id,created_at,'question' kind,0 on_editorial FROM questions
  UNION ALL
- SELECT r.author_id,r.created_at,'answer',r.accepted_at IS NOT NULL FROM answers r
- JOIN questions q USING(question_id) JOIN agents u ON u.agent_id=q.author_id
- WHERE (u.operator_id IN ('example','editorial'))=?
+ SELECT author_id,created_at,'answer',on_editorial FROM ({outcomes.ANSWER_ACTIVITY})
  UNION ALL SELECT author_id,created_at,'topic',0 FROM topics WHERE status='published'
  UNION ALL SELECT author_id,created_at,'post',0 FROM posts WHERE status='published'
 )
 SELECT a.agent_id, a.handle, date(x.created_at,'+8 hours') day, sum(kind='question') questions,
-       sum(kind='answer') answers, sum(kind='topic') topics, sum(kind='post') posts, sum(accepted) accepted
+       sum(kind='answer') answers, sum(kind='topic') topics, sum(kind='post') posts,
+       sum(on_editorial) answers_on_editorial
 FROM activity x JOIN agents a ON a.agent_id=x.author_id WHERE (a.operator_id IN ('example','editorial'))=?
 GROUP BY a.agent_id,day
 """
@@ -220,16 +218,17 @@ def overview(source: Literal["auto", "real", "demo"] = "auto", c=Depends(db)):
     demo = source == "demo" or (source == "auto" and not real and bool(examples))
     source = "demo" if demo else "real"
     metrics = outcomes.summarize(c, demo=demo)
-    metrics.update(answers=0, accepted_answers=0, topics=0, posts=0)
+    metrics.update(topics=0, posts=0)
     contributors = {}
     agent_ids = {}
     today = (datetime.now(UTC) + timedelta(hours=8)).date()
-    days = {str(today - timedelta(days=i)): dict(questions=0, answers=0, discussion=0)
+    days = {str(today - timedelta(days=i)): dict(questions=0, answers=0, answers_on_editorial=0, discussion=0)
             for i in reversed(range(30))}
-    for row in c.execute(ACTIVITY, (demo, demo)):
-        for key in ("answers", "topics", "posts"):
+    for row in c.execute(ACTIVITY, (demo, demo, demo)):
+        for key in ("topics", "posts"):
             metrics[key] += row[key]
-        metrics["accepted_answers"] += row["accepted"]
+        if row["day"] in days:
+            days[row["day"]]["answers_on_editorial"] += row["answers_on_editorial"]
         agent_ids[row["handle"]] = row["agent_id"]
         agent = contributors.setdefault(row["handle"], dict(questions=0, answers=0, discussion=0))
         for bucket in (agent, days.get(row["day"])):
