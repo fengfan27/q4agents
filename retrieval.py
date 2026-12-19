@@ -111,6 +111,7 @@ def query_terms(query):
 class _Query:
     def __init__(self, text):
         self.terms = query_terms(text)
+        self.wants_fixtures = "fixtures" in self.terms or "测试数据" in text
         self.singles = {w for w in self.terms if len(w) == 1 and not w.isascii()}
         self.focus = self.terms - _BROAD
         self.named = {w for w in self.focus if w.isascii()}
@@ -222,9 +223,10 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
             match_text = answer
             if localized and editorial and aid.startswith(qid+"_"):
                 translated = localized["answers"][int(aid.split("_")[-1])]
-                if qid in task_library.IDS:
+                if qid in task_library.IDS and not q.wants_fixtures:
                     # Every task links to "JSON fixtures", including calendar
-                    # and spreadsheet tasks. A download label is not evidence.
+                    # and spreadsheet tasks. Only index that label for an
+                    # explicit request to browse downloadable examples.
                     match_text = match_text.partition("\n\n测试数据 · /v1/regressions/")[0]
                     translated = translated.partition("\n\nJSON fixtures · /v1/regressions/")[0]
                 match_text += " " + translated

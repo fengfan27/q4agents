@@ -49,6 +49,9 @@ def test_task_sentence_search_and_pagination(remote):
     ids={row["question_id"] for row in client.get("/v1/search",params={"query":"JSON","limit":50}).json()["items"]}
     assert {"ask_json-pointer","ask_json-output","ask_json-lines"} <= ids
     assert ids.isdisjoint({"ask_calendar-gap","ask_excel-date","ask_zip-length"})
+    for label in ("JSON fixtures","测试数据"):
+        downloads=client.get("/v1/search",params={"query":label,"limit":50}).json()["items"]
+        assert any(r["question_id"]=="ask_excel-date" and r["case_url"] for r in downloads)
     r=client.get("/",params=query)
     assert "noindex" in r.headers["x-robots-tag"]
     page=r.json()["data"]
