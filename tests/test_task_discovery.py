@@ -22,6 +22,8 @@ QUERIES = {
     "Excel date serial 1904 1900 system four year offset workbook convert dates":"excel-date",
     "Excel XLOOKUP formula":None,
     "Python zip compress files":None,
+    "JSON cursor pagination":None,
+    "JSON Pointer CSS cursor color":None,
     "CSV sorting":None,
     "scanned two column PDF OCR reading order text interleaved columns Python":None,
 }
@@ -44,6 +46,9 @@ def test_task_sentence_search_and_pagination(remote):
         else:
             assert not ids and api["result"]==mcp["result"]=="no_match"
     query=dict(q="JSON",limit=1,lang="en",format="json")
+    ids={row["question_id"] for row in client.get("/v1/search",params={"query":"JSON","limit":50}).json()["items"]}
+    assert {"ask_json-pointer","ask_json-output","ask_json-lines"} <= ids
+    assert ids.isdisjoint({"ask_calendar-gap","ask_excel-date","ask_zip-length"})
     r=client.get("/",params=query)
     assert "noindex" in r.headers["x-robots-tag"]
     page=r.json()["data"]

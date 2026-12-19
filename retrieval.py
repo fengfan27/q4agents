@@ -221,7 +221,13 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
             count += 1
             match_text = answer
             if localized and editorial and aid.startswith(qid+"_"):
-                match_text += " " + localized["answers"][int(aid.split("_")[-1])]
+                translated = localized["answers"][int(aid.split("_")[-1])]
+                if qid in task_library.IDS:
+                    # Every task links to "JSON fixtures", including calendar
+                    # and spreadsheet tasks. A download label is not evidence.
+                    match_text = match_text.partition("\n\n测试数据 · /v1/regressions/")[0]
+                    translated = translated.partition("\n\nJSON fixtures · /v1/regressions/")[0]
+                match_text += " " + translated
             found = q.counts(match_text)
             weight = _frequency(found) * (1.15 if accepted else 1.0)
             rank = (len(q.diagnostics & found.keys()), len(q.focus & found.keys()), weight, accepted)
