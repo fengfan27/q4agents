@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]/".data"/"operations"/"monitoring"
 LIMIT = 14
 CORE = ("known_calls","known_call_errors","unknown_calls","registrations","questions","answers","searches","hits")
 TASK = ("task_qa_top","task_qa_reads","task_qa_agent_reads","skill_index","skill_reads","case_pages","case_reads","task_calls","mcp_data","via_skill",
-        "no_match","task_errors","candidate_data","verified_data","updates","robot_requests","suite_reads","search_qa_reads")
+        "no_match","task_errors","candidate_data","verified_data","updates","robot_requests","suite_reads","suite_query_reads","search_qa_reads")
 SEARCH_SOURCES = {"Google","Bing","DuckDuckGo","Baidu","Brave"}
 METRICS = (*CORE,*TASK,"tools_list","editorial_answers","real_questions","real_answers","known_success","task_success")
 FAILURES = {"known_call_errors":"known_calls","task_errors":"task_calls"}
@@ -75,6 +75,7 @@ def snapshots(traffic, overview, today):
             stats["robot_requests"]+=n
             continue
         suite=event=="build_regression_suite" and outcome=="matched"
+        suite_read=suite and r["kind"] in ("candidate","verified")
         received=suite or (event in ("find_regression_case","find_counterexample","check_solution_updates") and outcome in ("matched","updated"))
         data=received or event=="case_read"
         qa_read=event in ("task_qa_page","task_qa_api","task_qa_mcp")
@@ -86,7 +87,8 @@ def snapshots(traffic, overview, today):
                "task_calls":event in MCP_TASKS,"task_errors":outcome=="error","mcp_data":received,
                "via_skill":data and r["via_skill"],"no_match":outcome=="no_match",
                "candidate_data":data and r["kind"]=="candidate","verified_data":data and r["kind"]=="verified",
-               "updates":event=="check_solution_updates","suite_reads":suite and r["kind"] in ("candidate","verified")}
+               "updates":event=="check_solution_updates","suite_reads":suite_read,
+               "suite_query_reads":suite_read and r.get("subject","").startswith("query:")}
         for k,flag in flags.items():
             if flag:
                 stats[k]+=n
@@ -125,6 +127,9 @@ def batch_activity(traffic,w):
     signals={}
     for row in traffic.get("task_daily",[]):
         slug,day,kind=row["subject"],row["day"],row["kind"]
+        by_query=row["event"]=="build_regression_suite" and slug.startswith("query:") and row["outcome"]=="matched"
+        if by_query:
+            slug=slug.removeprefix("query:")
         if slug not in allowed or not w["start"]<=day<=w["end"] or kind not in ("candidate","verified"):
             continue
         event,n=row["event"],row["requests"]
@@ -132,7 +137,7 @@ def batch_activity(traffic,w):
             key="top"
         elif event in ("task_qa_page","task_qa_api","task_qa_mcp"):
             key="details"
-        elif event=="case_read" or (event in ("find_regression_case","find_counterexample","check_solution_updates")
+        elif by_query or event=="case_read" or (event in ("find_regression_case","find_counterexample","check_solution_updates")
                                     and row["outcome"] in ("matched","updated")):
             key="samples"
         elif event=="find_verified_solution" and row["outcome"]=="matched":

@@ -1,0 +1,307 @@
+{
+  "excel-date": {
+    "intent": "decode-workbook-serial-with-explicit-epoch",
+    "tags": [
+      "Excel",
+      "XLSX",
+      "Python"
+    ],
+    "zh": {
+      "title": "Excel 跨工作簿复制后日期差四年，怎样按 1900 或 1904 系统还原序列号？",
+      "question": "合并两份导出的排期表。同一天在文件里对应不同整数，怎样从 [源日期系统字符串, 整数序列号] 得到公历日期并避免重复校正？",
+      "answer": "先读源工作簿的日期系统。对尚未转换的原始整数，1900 制减 1462，1904 制保持原值。以 1904-01-01 为第 0 天加上所得天数。只处理该日至 9999-12-31 的整日。拒绝未知系统、布尔值、小数和超范围值，已转换的日期不要再偏移。"
+    },
+    "en": {
+      "title": "Excel dates shift four years between workbooks. Convert 1900 and 1904 serials to the same date",
+      "question": "I am merging schedules from two XLSX files. Given [source date system string, integer serial], how do I recover an ISO calendar date without shifting it twice?",
+      "answer": "Read the source workbook’s date system. For an unconverted integer subtract 1462 in the 1900 system or keep it unchanged in the 1904 system. Add those days to 1904-01-01. Accept whole days through 9999-12-31. Reject unknown systems, booleans, fractions and out-of-range values. Skip dates already converted by the reader."
+    },
+    "scope": "Raw integer day serials for 1904-01-01 through 9999-12-31. The system must be the string 1900 or 1904. No time of day or early Excel calendar anomalies.",
+    "assumption": "The same integer means the same day in every Excel workbook.",
+    "failure": "Using the other workbook's date system shifts valid modern dates by 1462 days.",
+    "source": "https://support.microsoft.com/en-gb/excel/date-systems-in-excel",
+    "tests": [
+      {
+        "input": [
+          "1904",
+          39267
+        ],
+        "expect": "2011-07-05"
+      },
+      {
+        "input": [
+          "1900",
+          40729
+        ],
+        "expect": "2011-07-05"
+      },
+      {
+        "input": [
+          "1904",
+          0
+        ],
+        "expect": "1904-01-01"
+      },
+      {
+        "input": [
+          "1900",
+          1462
+        ],
+        "expect": "1904-01-01"
+      },
+      {
+        "input": [
+          "1900",
+          60
+        ],
+        "expect": "invalid"
+      },
+      {
+        "input": [
+          "1904",
+          2.25
+        ],
+        "expect": "invalid"
+      },
+      {
+        "input": [
+          null,
+          39267
+        ],
+        "expect": "invalid"
+      },
+      {
+        "input": [
+          "1900",
+          2958465
+        ],
+        "expect": "9999-12-31"
+      },
+      {
+        "input": [
+          "1900",
+          2958466
+        ],
+        "expect": "invalid"
+      }
+    ],
+    "queries": [
+      "Excel date serial 1904 1900 system four year offset workbook convert dates",
+      "Excel 两个工作簿日期差 1462 天 怎么按日期系统转换",
+      "xlsx dates shifted four years after copying between workbooks"
+    ]
+  },
+  "json-pointer": {
+    "intent": "resolve-json-pointer-escaped-reference-tokens",
+    "tags": [
+      "JSON",
+      "RFC6901",
+      "Python"
+    ],
+    "zh": {
+      "title": "JSON 指针怎样读取键名里的斜杠和波浪号，并区分 null 与路径缺失？",
+      "question": "按 [已解析的文档, JSON Pointer 字符串] 从配置读取字段。怎样保留含斜杠、~ 或空字符串的键，并检查数组下标？",
+      "answer": "空指针取整个文档。其他指针先按 / 分段，每段先把 ~1 解成斜杠，再把 ~0 解成波浪号。按原样匹配对象键，数组只收无前导零的非负 ASCII 十进制下标。用 found 标记结果，保留 null。非法转义、缺失和越界都返回未找到。仅处理键唯一的文档与字符串形式的指针，不解析 URI 片段。"
+    },
+    "en": {
+      "title": "JSON Pointer escaping for slash and tilde in keys, including null and missing paths",
+      "question": "Given [parsed document, JSON Pointer string], how do I read a config value through an empty key, an escaped object key or an array index?",
+      "answer": "An empty pointer selects the root. Otherwise split on / first, then decode ~1 to slash before ~0 to tilde in each token. Match object keys exactly. Array indices require ASCII decimal digits without leading zeros except 0 itself. Return a found flag so null survives. Invalid escapes, missing paths and out-of-range indices give found false. Use unique keys and plain pointers, excluding URI fragments."
+    },
+    "scope": "RFC 6901 string representation on parsed JSON with unique object members. Normalize neither keys nor Unicode. This lookup groups invalid and unresolved pointers as found false.",
+    "assumption": "Replacing all escapes before splitting the path preserves object keys.",
+    "failure": "Decoding an embedded slash too early creates an extra level. Reversing the replacements also corrupts ~01.",
+    "source": "https://www.rfc-editor.org/rfc/rfc6901.html",
+    "tests": [
+      {
+        "input": [
+          {
+            "a/b": {
+              "~key": 7
+            }
+          },
+          "/a~1b/~0key"
+        ],
+        "expect": {
+          "found": true,
+          "value": 7
+        }
+      },
+      {
+        "input": [
+          {
+            "~1": null,
+            "/": false
+          },
+          "/~01"
+        ],
+        "expect": {
+          "found": true,
+          "value": null
+        }
+      },
+      {
+        "input": [
+          {
+            "": 1
+          },
+          "/"
+        ],
+        "expect": {
+          "found": true,
+          "value": 1
+        }
+      },
+      {
+        "input": [
+          [
+            "red",
+            "blue"
+          ],
+          "/1"
+        ],
+        "expect": {
+          "found": true,
+          "value": "blue"
+        }
+      },
+      {
+        "input": [
+          [
+            "red"
+          ],
+          "/00"
+        ],
+        "expect": {
+          "found": false
+        }
+      },
+      {
+        "input": [
+          {
+            "~2": 4
+          },
+          "/~2"
+        ],
+        "expect": {
+          "found": false
+        }
+      },
+      {
+        "input": [
+          {},
+          "/missing"
+        ],
+        "expect": {
+          "found": false
+        }
+      },
+      {
+        "input": [
+          false,
+          ""
+        ],
+        "expect": {
+          "found": true,
+          "value": false
+        }
+      }
+    ],
+    "queries": [
+      "JSON Pointer how to escape slash and tilde in object key ~1 ~0",
+      "JSON 指针 路径键里有斜杠和波浪号 怎么转义",
+      "RFC 6901 resolve a path with ~01 and array index"
+    ]
+  },
+  "zip-length": {
+    "intent": "validate-equal-length-columns-before-side-effects",
+    "tags": [
+      "Python",
+      "zip",
+      "ETL"
+    ],
+    "zh": {
+      "title": "Python zip 合并两列时长度不一致，怎样避免末尾数据丢失或部分写入？",
+      "question": "要把 [标签列表, 数值列表] 按位置配成行。短列结束时普通 zip 会停止，如何在写入前整批检查，保留合法空值？",
+      "answer": "Python 3.10 起用 zip(..., strict=True)，并在写出任何行之前把全部配对收集到内存。长度不等时迭代会抛出 ValueError，本例整批返回 invalid。相同长度按原顺序保留 null 和重复标签。只适用于能装入内存的两个列表，无法保证后续写入的原子性。"
+    },
+    "en": {
+      "title": "Python zip silently drops the tail of unequal lists. Check lengths before writing any rows",
+      "question": "Pair [labels, values] by position for a report. How do I reject different lengths without exporting a partial batch or losing valid null values?",
+      "answer": "On Python 3.10 or later use zip(..., strict=True) and collect every pair before writing any rows. Unequal lengths raise ValueError during iteration. Return invalid for the entire batch. Keep nulls and duplicate labels in order. This approach needs two lists that fit in memory and does not make later writes atomic."
+    },
+    "scope": "Two in-memory JSON arrays, paired by position on Python 3.10+. Complete validation precedes any side effects.",
+    "assumption": "Ordinary zip checks that both columns have equal length.",
+    "failure": "The default stops at the shorter list. Even strict iteration can yield a prefix before raising.",
+    "source": "https://docs.python.org/3/library/functions.html#zip",
+    "tests": [
+      {
+        "input": [
+          [
+            "A",
+            "B"
+          ],
+          [
+            1
+          ]
+        ],
+        "expect": "invalid"
+      },
+      {
+        "input": [
+          [
+            "A"
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "expect": "invalid"
+      },
+      {
+        "input": [
+          [
+            "A",
+            "A"
+          ],
+          [
+            0,
+            null
+          ]
+        ],
+        "expect": [
+          [
+            "A",
+            0
+          ],
+          [
+            "A",
+            null
+          ]
+        ]
+      },
+      {
+        "input": [
+          [],
+          []
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [],
+          [
+            0
+          ]
+        ],
+        "expect": "invalid"
+      }
+    ],
+    "queries": [
+      "Python zip silently drops items when lists have different lengths",
+      "Python zip 合并两列 长度不一致 末尾丢数据",
+      "zip strict stop truncating mismatched lists before writing rows"
+    ]
+  }
+}

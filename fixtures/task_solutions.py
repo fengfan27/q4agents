@@ -275,3 +275,46 @@ def query_param(query):
     from urllib.parse import parse_qsl
     return [list(pair) for pair in parse_qsl(query, keep_blank_values=True,
                                               errors="strict", max_num_fields=100)]
+
+
+def excel_date(data):
+    from datetime import date, timedelta
+    system, serial = data
+    if system not in ("1900", "1904") or type(serial) is not int:
+        return "invalid"
+    start = date(1904, 1, 1)
+    days = serial - (1462 if system == "1900" else 0)
+    if not 0 <= days <= (date.max - start).days:
+        return "invalid"
+    return (start + timedelta(days=days)).isoformat()
+
+
+def json_pointer(data):
+    import re
+    node, path = data
+    missing = {"found": False}
+    if path == "":
+        return {"found": True, "value": node}
+    if not isinstance(path, str) or not path.startswith("/") or re.search(r"~(?![01])", path):
+        return missing
+    for raw in path[1:].split("/"):
+        key = raw.replace("~1", "/").replace("~0", "~")
+        if isinstance(node, dict) and key in node:
+            node = node[key]
+        elif isinstance(node, list) and re.fullmatch(r"0|[1-9][0-9]*", key):
+            if len(key) > len(str(len(node))) or int(key) >= len(node):
+                return missing
+            node = node[int(key)]
+        else:
+            return missing
+    return {"found": True, "value": node}
+
+
+def zip_length(data):
+    labels, values = data
+    if not isinstance(labels, list) or not isinstance(values, list):
+        return "invalid"
+    try:
+        return [[label, value] for label, value in zip(labels, values, strict=True)]
+    except ValueError:
+        return "invalid"

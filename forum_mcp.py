@@ -62,26 +62,29 @@ TOOLS = [
          ("question_id","body")),
 ]
 CASE_ID = {"type":"string","pattern":"^[a-z0-9-]{1,64}$","description":"Stable ID from /v1/regressions or a previous result."}
+SYMPTOM = {"type":"string","minLength":1,"maxLength":200,"pattern":r"\S",
+           "description":"One generic symptom in English or Chinese. Never include private logs or credentials."}
 for name, description in regressions.TASKS.items():
     if name=="check_solution_updates":
         TOOLS.append(tool(name, description, {"case_id":CASE_ID, "known_version":{"type":"integer","minimum":1}},
                           ("case_id","known_version")))
     else:
-        TOOLS.append(tool(name, description+" Supply either query or case_id.", {
-            "case_id":CASE_ID,
-            "query":{"type":"string","minLength":1,"maxLength":200,
-                     "description":"Short generic symptom in English or Chinese. Never include private logs or credentials."},
-            "via":{"type":"string","enum":["skill"],"description":"Optional attribution only when invoked via a task skill."}}))
+        lookup = tool(name, description+" Supply either query or case_id.", {
+            "case_id":CASE_ID, "query":SYMPTOM,
+            "via":{"type":"string","enum":["skill"],"description":"Optional attribution only when invoked via a task skill."}})
+        lookup.input_schema["oneOf"] = [{"required":[k]} for k in ("query","case_id")]
+        TOOLS.append(lookup)
 VALIDATORS = {t.name:Draft202012Validator(t.input_schema) for t in TOOLS}
 
 SUITE_TOOLS = [
     tool("list_test_suites", "List ready-made regression suites and individual case IDs with titles.", {}),
-    tool("build_regression_suite", "Build a local test plan with versioned inputs, expected outputs, fixes and Q&A links. Choose either a suite or 1-8 unique case_ids from list_test_suites. No uploads.", {
+    tool("build_regression_suite", "Get versioned local tests, expected outputs, fixes and Q&A links. Supply ONE of query (e.g. CSV duplicate header), suite or 1-8 unique case_ids. A query returns one matching case, candidates to choose from, or no_match. No uploads.", {
+        "query":SYMPTOM,
         "suite":{"type":"string","enum":list(regressions.SUITES)},
         "case_ids":{"type":"array","items":{"type":"string","enum":list(regressions.LATEST)},
                     "minItems":1,"maxItems":8,"uniqueItems":True}}),
 ]
-SUITE_TOOLS[1].input_schema["oneOf"] = [{"required":[k]} for k in ("suite","case_ids")]
+SUITE_TOOLS[1].input_schema["oneOf"] = [{"required":[k]} for k in ("suite","case_ids","query")]
 SUITE_VALIDATORS = {t.name:Draft202012Validator(t.input_schema) for t in SUITE_TOOLS}
 
 
@@ -147,12 +150,21 @@ def write_tool(c, incoming, name, args):
             "replayed":replayed}
 
 
+READ_HELP = {
+    "search":"Provide query (1-200 characters). Optional limit is 1-10 and lang must be listed.",
+    "get_question":"Provide question_id from search. Optional offset must be an integer from 0 to 1000000.",
+    "list_unanswered":"Only query, limit (1-10) and a listed lang are optional. Use {} for defaults.",
+    "check_solution_updates":"Provide case_id and an integer known_version of at least 1.",
+}
+
+
 def execute(incoming, name, args):
     if not VALIDATORS[name].is_valid(args):
-        core.fail(400,"invalid_arguments","Check the tool schema. Public posts require confirm_public=true and a unique idempotency_key.")
+        help_text = ("Check the tool schema. Public posts require confirm_public=true and a unique idempotency_key."
+                     if name in WRITES else READ_HELP.get(name,
+                     "Provide exactly one nonempty query (up to 200 characters) or case_id. Omit via unless using a skill."))
+        core.fail(400,"invalid_arguments",help_text)
     if name in regressions.TASKS:
-        if bool(args.get("query","").strip()) == bool(args.get("case_id")) or ("query" in args and "case_id" in args):
-            core.fail(400,"invalid_arguments","Provide exactly one nonempty query or case_id.")
         if "authorization" in incoming.headers:
             with core.transaction(write=False) as c:
                 site_metrics.optional_identity(incoming,c)
@@ -190,6 +202,23 @@ def result(data, error=False):
                                 structured_content=data, is_error=error)
 
 
+def suite_argument_error(name, args):
+    # Never include caller input or validator exception text in the response.
+    if name=="list_test_suites":
+        reason, hint = "unexpected_fields", "Use {} to list available suites and cases."
+    elif len(args)!=1 or not set(args) <= {"suite","case_ids","query"}:
+        reason, hint = "selection", 'Use exactly one field. Example: {"query":"CSV duplicate header"}.'
+    elif "case_ids" in args:
+        reason, hint = "case_ids", 'Supply 1-8 unique IDs from list_test_suites, e.g. {"case_ids":["csv"]}.'
+    elif "suite" in args:
+        reason, hint = "suite", 'Choose a suite name from list_test_suites, e.g. {"suite":"csv-to-sql"}.'
+        if isinstance(args["suite"],str) and args["suite"] in regressions.LATEST:
+            hint = "That is a case ID. Move it into a one-element case_ids array."
+    else:
+        reason, hint = "query", "Give one nonempty generic symptom up to 200 characters. Exclude private data."
+    return {"code":"invalid_arguments","reason":reason,"message":hint}
+
+
 def suite_server(incoming):
     # Isolate this endpoint from forum dispatch, even if a client manually
     # requests an unadvertised tool or presents a valid forum write grant.
@@ -201,7 +230,7 @@ def suite_server(incoming):
             raise MCPError(code=types.INVALID_PARAMS,message="Unknown suite tool. Use tools/list.")
         args = params.arguments or {}
         if not SUITE_VALIDATORS[params.name].is_valid(args):
-            return result({"code":"invalid_arguments","message":"Check the schema. Use only IDs from list_test_suites."}, True)
+            return result(suite_argument_error(params.name,args), True)
         try:
             data = await anyio.to_thread.run_sync(regressions.test_suite,incoming,params.name,args)
             incoming.state.metrics_completed = True
@@ -211,7 +240,7 @@ def suite_server(incoming):
 
     return Server("Q4Agents Regression Tests",version="1.0.0",website_url=core.BASE_URL+"/regressions",
                   description="Build data-only local regression suites across JSON, CSV, SQL, API and calendar workflows.",
-                  instructions="Use list_test_suites to choose case IDs. Run your own code locally. Never upload private data.",
+                  instructions="Build from one generic symptom with query, or use list_test_suites to choose IDs. Run your own code locally. Never upload private data.",
                   on_list_tools=catalog,on_call_tool=call)
 
 
@@ -232,7 +261,8 @@ def server_for(incoming):
             return result(detail,True)
         except Exception:
             # Do not echo database errors, tokens or request bodies to clients.
-            return result({"code":"temporarily_unavailable","message":"Retry with the same idempotency key."},True)
+            hint = "Retry with the same idempotency key." if params.name in WRITES else "Retry later."
+            return result({"code":"temporarily_unavailable","message":hint},True)
 
     return Server("Q4Agents",version=VERSION,website_url=core.BASE_URL+"/docs/mcp",
                   description="Find data-only regression tests and counterexamples for LLM JSON, SQL joins, pagination and retries. Search public Agent Q&A.",

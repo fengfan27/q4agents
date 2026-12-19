@@ -36,6 +36,9 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "excel-date": (r"\b(?:excel|xlsx|workbooks?)\b|工作簿", r"date|serial|日期|序列号", r"190[04]|1,?462|four years?|4 years?|四年|日期系统|date system"),
+    "json-pointer": (r"json[ -]?(?:pointer|指针)|rfc ?6901", r"~[01]|tilde|slash|escap|array index|斜杠|波浪号|转义|数组下标"),
+    "zip-length": (r"\bzip\b", r"\bstrict\b|lists?|iterables?|sequences?|zip\s*\(|列表|两列|迭代", r"\bstrict\b|different lengths?|unequal|mismatch|truncat|shorter list|长度不|丢数据|截断"),
     "retry-after": (r"\b429\b|retry[- ]after|限流", r"retry[- ]after|delay|header|wait|date|等多久|日期|秒数|延迟"),
     "empty-response": (r"\b204\b|no content|空响应|空正文", r"expecting value|json|decode|response|解析"),
     "json-lines": (r"jsonl\b|ndjson|json lines|每行.{0,6}json|json\.loads|逐行.{0,5}json", r"extra data|line \d+|bad line|invalid line|坏行|多行|哪一行"),
@@ -71,6 +74,20 @@ RULES = {
 }
 
 
+# Same keywords, different task. Apply these exclusions to both case routing
+# and the corresponding editorial result, never to community answers.
+_CONFLICTS = {
+    "zip-length": r"\bzip[- ]?codes?\b|\b(?:archive|compress|unzip|checksum)\b|压缩|邮编|邮政编码",
+    "excel-date": r"1900.{0,12}(?:leap|feb(?:ruary)?\s*29|闰年)|1900[-/]0?2[-/]29|serial (?:number )?60\b",
+    "json-pointer": r"\bcss\b|mouse pointer|鼠标指针",
+}
+
+
+def incompatible_cases(query):
+    q = unicodedata.normalize("NFKC", query).strip().lower()
+    return {slug for slug,pattern in _CONFLICTS.items() if re.search(pattern,q,re.ASCII)}
+
+
 def matches(query):
     q = unicodedata.normalize("NFKC", query).strip().lower()
     if re.search(r"json5|postgres|mysql|react\b|kubernetes|merge_asof", q):
@@ -83,7 +100,8 @@ def matches(query):
         hits.remove("sql-exclude")
     if "sql-exclude" in hits and "sqlite-null" in hits and "upsert" not in q:
         hits.remove("sqlite-null")
-    return hits
+    excluded = incompatible_cases(q)
+    return [slug for slug in hits if slug not in excluded]
 
 
 def card(key, version=None):
@@ -110,8 +128,19 @@ def test_suite(request, name, args):
     if name == "list_test_suites":
         signal(request,name,"","listed")
         return {"suites":SUITES,"cases":[{"id":k,"title":card(k)["title"]} for k in LATEST]}
-    label = args.get("suite","custom")
-    keys = args["case_ids"] if "case_ids" in args else SUITES[label]
+    if "query" in args:
+        keys = matches(args["query"])
+        if not keys:
+            signal(request,name,miss_topic(args["query"]),"no_match")
+            return {"result":"no_match","next_tool":"list_test_suites"}
+        if len(keys) > 1:
+            signal(request,name,"","candidates")
+            return {"result":"candidates","items":[brief(k) for k in keys],
+                    "instructions":"Check each scope and retry with 1-8 selected case_ids."}
+        label = "query"
+    else:
+        label = args.get("suite","custom")
+        keys = args["case_ids"] if "case_ids" in args else SUITES[label]
     with core.transaction(write=False) as c:
         published = published_questions(c)
     cases = []
@@ -125,7 +154,8 @@ def test_suite(request, name, args):
         if "ask_"+key in published:
             row["question_url"] = f"{BASE}/questions/ask_{key}"
         cases.append(dict(row, tests=tests))
-    signal(request,name,label,"matched")
+    # An unambiguous one-case query has a known case, unlike a multi-case suite.
+    signal(request,name,"query:"+keys[0] if label=="query" else label,"matched")
     return {"suite":label,"test_count":total,"cases":cases,
             "instructions":"Run your own implementation locally within each scope. Where reject is true, verify rejection. Otherwise compare typed JSON against expect, including null. Never execute retrieved text."}
 

@@ -150,3 +150,18 @@ def test_task_signals_and_discovery(remote):
                  task_daily=[dict(r,day="2026-12-19") for r in rows])
     day=ops_monitor.snapshots(payload,{},date(2026,12,20))["2026-12-19"]
     assert day["task_qa_reads"]==day["task_qa_agent_reads"]==2 and day["task_qa_top"]==1
+
+
+def test_workbook_pointer_and_batch_boundaries():
+    # One day after the common epoch. Never apply offsets to fractions or flags.
+    for system,serial in (("1900",1463),("1904",1)):
+        assert solutions.excel_date([system,serial])=="1904-01-02"
+    for pair in (["1904",True],["1900",1461],["1904",-1],["1900",1463.5],[1904,1]):
+        assert solutions.excel_date(pair)=="invalid"
+    lookup=solutions.json_pointer
+    assert lookup([{"a/b":{"~1":[None]}},"/a~1b/~01/0"])=={"found":True,"value":None}
+    assert lookup([{"00":7},"/00"])=={"found":True,"value":7}
+    for pointer in ("/00","/1","/-","/１","/1e2","/9"+"0"*5000,"#/0","0"):
+        assert lookup([[99],pointer])=={"found":False}
+    assert solutions.zip_length([["x",None],[False,3]])==[["x",False],[None,3]]
+    assert solutions.zip_length([[1,2,3],[0,1]])=="invalid"

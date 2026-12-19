@@ -70,6 +70,7 @@ _BROAD = set("""
     请求 代码 服务 客户 输出 输入 返回 字段 结果
 """.split())
 _SYMPTOM = {"取消", "重试", "超时", "重复", "换行", "限流", "退避"}
+_FORMATS = {"excel", "xlsx", "csv", "pdf", "zip", "json", "jsonl"}
 _DIAGNOSTIC = re.compile(r"(?:[45]\d\d|[a-z0-9]+(?:error|exception)|bom)")
 _EXCERPT = 240
 
@@ -133,6 +134,13 @@ class _Query:
         specific = self.focus & matched
         if not specific:
             return False
+        # A format alone supports browsing, but not an unrelated operation
+        # (e.g. CSV sorting vs CSV headers, or merging lists vs ZIP archives).
+        formats = self.focus & _FORMATS
+        guide_context = guide and len(matched) >= 2 and self.focus - formats <= _SYMPTOM
+        if formats and self.focus - formats and not self.diagnostics and not guide_context:
+            if not specific - formats or (not formats & specific and len(specific) == 1):
+                return False
         # A common symptom alone is not evidence of a matching library, e.g.
         # asyncio TaskGroup cancellation vs. retrying a timed-out POST.
         if specific <= _SYMPTOM:
@@ -198,6 +206,7 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
     # Match an identified task even across languages. A rule is supporting
     # evidence, never a substitute for a specific conflicting diagnostic.
     tasks = {"ask_" + slug for slug in regressions.matches(query)}
+    excluded = {"ask_" + slug for slug in regressions.incompatible_cases(query)}
     hits = []
     for qid, rows in groupby(c.execute(_PUBLIC), key=lambda row: row[0]):
         count = 0
@@ -219,6 +228,8 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
             if best is None or rank > best[0]:
                 best = (rank, aid, answer, found)
 
+        if editorial and qid in excluded:
+            continue
         if localized and editorial:
             indexed_title = title + " " + localized["title"]
             indexed_body = question + " " + localized["body"]

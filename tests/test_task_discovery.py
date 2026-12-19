@@ -19,7 +19,10 @@ QUERIES = {
     "不同渠道转化率 总体转化率 分母不同 加权平均 计算":"pooled-rate",
     "LLM output JSON code fence triple backticks inside value parsing fails Python example":"json-output",
     "SQL sum order total duplicates after join line items why sum distinct wrong same price":"reconcile",
-    "Excel date serial 1904 1900 system four year offset workbook convert dates":None,
+    "Excel date serial 1904 1900 system four year offset workbook convert dates":"excel-date",
+    "Excel XLOOKUP formula":None,
+    "Python zip compress files":None,
+    "CSV sorting":None,
     "scanned two column PDF OCR reading order text interleaved columns Python":None,
 }
 
@@ -115,3 +118,71 @@ def test_count_returned_suites_separately():
                        event("candidate","error"),event("candidate","matched")])
     day=ops_monitor.snapshots(traffic,{},date(2027,1,3))["2027-01-01"]
     assert (day["suite_reads"],day["task_errors"],day["mcp_data"],day["robot_requests"])==(1,1,1,1)
+
+
+def test_read_only_argument_recovery(remote):
+    from jsonschema import Draft202012Validator
+    from tests.test_mcp import rpc
+    client,_ = remote
+    schemas={t["name"]:t["inputSchema"] for t in rpc(client,"tools/list",{})["tools"]}
+    for name in set(regressions.TASKS)-{"check_solution_updates"}:
+        check=Draft202012Validator(schemas[name]).is_valid
+        assert check({"query":"CSV 重复列"}) and check({"case_id":"csv"})
+        for args in ({},{"query":"  "},{"query":"private-text","case_id":"csv"}):
+            assert not check(args)
+            err=call(client,name,args,error="invalid_arguments")
+            assert "case_id" in err["message"] and "private-text" not in str(err)
+    for name,field in (("search","query"),("get_question","question_id"),("check_solution_updates","known_version"),
+                       ("list_unanswered","limit")):
+        err=call(client,name,{"wrong":"private-text"},error="invalid_arguments")
+        assert field in err["message"]
+        assert all(t not in str(err) for t in ("private-text","confirm_public","idempotency_key"))
+
+
+def test_suite_by_symptom_and_selection_errors(remote):
+    client,_ = remote
+    publish(client)
+    def invoke(args):
+        msg={"jsonrpc":"2.0","id":3,"method":"tools/call",
+             "params":{"name":"build_regression_suite","arguments":args}}
+        return client.post(regressions.SUITE_PATH,json=msg,headers=ACCEPT).json()["result"]
+    for args,reason in (({},"selection"),({"case_ids":["csv","csv"]},"case_ids"),({"suite":"csv"},"suite"),
+                        ({"query":" "},"query"),({"query":"x"*201},"query"),
+                        ({"query":"private-text","suite":"calendar"},"selection")):
+        r=invoke(args)
+        assert r["isError"] and r["structuredContent"]["reason"]==reason
+        assert "private-text" not in str(r)
+    for query,slug in (("CSV 重复列","csv-shape"),("SQLite NOT IN NULL","sql-exclude"),
+                       ("Excel 日期 1904","excel-date"),("JSON Pointer escaped slash","json-pointer"),
+                       ("zip strict different lengths","zip-length")):
+        data=invoke({"query":query})["structuredContent"]
+        assert data["suite"]=="query" and data["test_count"]>=3
+        assert data["cases"]==invoke({"case_ids":[slug]})["structuredContent"]["cases"]
+    for query in ("CSV sorting","Python zip compress files","Excel XLOOKUP formula","private-text",
+                  "zip file checksum mismatch","ZIP code mismatch","Python zip archive strict",
+                  "邮编 ZIP code 长度不对","Excel 1900 date leap year bug","JSON pointer CSS cursor color"):
+        data=invoke({"query":query})["structuredContent"]
+        assert data["result"]=="no_match" and "cases" not in data
+        items=client.get("/v1/search",params={"query":query}).json()["items"]
+        assert not {r["question_id"] for r in items} & {"ask_zip-length","ask_excel-date","ask_json-pointer"}
+    data=invoke({"query":"CSV duplicate header and SQLite NOT IN NULL"})["structuredContent"]
+    assert data["result"]=="candidates" and "cases" not in data
+    assert {x["case_id"] for x in data["items"]}=={"csv-shape","sql-exclude"}
+    rows=stats(client)["task_daily"]
+    assert "private-text" not in json.dumps(rows)
+    assert sum(r["requests"] for r in rows if r["subject"].startswith("query:"))==5
+
+
+def test_suite_query_read_is_a_subset_and_attributed_once():
+    day="2027-01-01"
+    def event(kind,subject,outcome="matched"):
+        return dict(day=day,kind=kind,event="build_regression_suite",subject=subject,
+                    outcome=outcome,requests=1,via_skill=0)
+    traffic=dict(started_at="2026-12-01",tasks_since="2026-12-01",updated_at="2027-01-03",
+                 daily=[{"label":day}],task_daily=[event("candidate","query:excel-date"),
+                 event("verified","query:csv"),event("candidate","custom"),event("crawler","query:excel-date"),
+                 event("candidate","topic-sheets","no_match"),event("candidate","","candidates")])
+    metrics=ops_monitor.snapshots(traffic,{},date(2027,1,3))[day]
+    assert (metrics["suite_query_reads"],metrics["suite_reads"],metrics["mcp_data"])==(2,3,3)
+    signals=ops_monitor.batch_activity(traffic,dict(batch="2026-12-19",start=day,end=day))
+    assert signals[day]=={"samples":1,"topic/excel-date/samples":1}
