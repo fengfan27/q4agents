@@ -318,3 +318,49 @@ def zip_length(data):
         return [[label, value] for label, value in zip(labels, values, strict=True)]
     except ValueError:
         return "invalid"
+
+
+def ocr_columns(data):
+    divider, rows = data
+    columns = [[], []]
+    if type(divider) is not int or divider <= 0:
+        return "review"
+    for x, y, width, height, text in rows:
+        if any(type(v) is not int for v in (x, y, width, height)):
+            return "review"
+        if min(x, y) < 0 or min(width, height) <= 0 or x < divider < x + width:
+            return "review"
+        columns[int(x >= divider)].append((y, y + height, text))
+    if not all(columns):
+        return "review"
+    result = []
+    for column in columns:
+        bottom = 0
+        for top, end, text in sorted(column, key=lambda row: row[0]):
+            if top < bottom:
+                return "review"
+            result.append(text)
+            bottom = end
+    return result
+
+
+def unicode_nfc(names):
+    from unicodedata import normalize
+    first = {}
+    for name in names:
+        first.setdefault(normalize("NFC", name), name)
+    return list(first.values())
+
+
+def relative_url(data):
+    from urllib.parse import urljoin, urlsplit
+    base, link = data
+    if any(not s or not s.isascii() or "\\" in s or any(c.isspace() for c in s)
+           for s in (base, link)):
+        return "invalid"
+    origin = urlsplit(base)
+    if origin.scheme != "https" or not origin.netloc:
+        return "invalid"
+    if link.startswith("//") or urlsplit(link).scheme:
+        return "invalid"
+    return urljoin(base, link)

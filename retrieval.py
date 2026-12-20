@@ -156,8 +156,11 @@ class _Query:
 def matching_guides(query, titles):
     """Rank by independent matching terms, ignoring repetitions in a title."""
     q = _Query(query)
+    excluded = regressions.incompatible_cases(query)
     scores = {}
     for slug, title in titles.items():
+        if slug in excluded:
+            continue
         matched = q.counts(title).keys()
         if q.relevant(matched, guide=True):
             scores[slug] = (len(q.focus & matched), len(matched))
@@ -254,7 +257,17 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
             score += 7
         elif not q.relevant(matched):
             continue
-        elif not q.diagnostics and len(q.focus) >= 5 and 3 * len(q.focus & matched) < len(q.focus):
+        elif editorial and not q.diagnostics and len(q.focus) >= 3 and not q.wants_fixtures:
+            # Incidental words in reference programs and example inputs can
+            # match across tasks. Require a topic in the heading or tags too.
+            topic = q.counts(indexed_title + " " + " ".join(json.loads(tags))).keys() & q.focus
+            if len((q.focus & matched) - {"example","examples"}) < 2 or not topic:
+                continue
+            if (q.focus & {"sqlite","join","ocr","json5"}) - topic:
+                continue
+            if "sqlite" in q.focus and not topic - {"sqlite","null"}:
+                continue
+        if not recognized and not q.diagnostics and len(q.focus) >= 5 and 3 * len(q.focus & matched) < len(q.focus):
             # For a detailed task, a file format and an incidental mention
             # (e.g. OCR in a citation disclaimer) are weak evidence. Keep
             # precise error codes and confirmed symptom rules above.

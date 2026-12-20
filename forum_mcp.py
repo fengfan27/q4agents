@@ -78,8 +78,8 @@ VALIDATORS = {t.name:Draft202012Validator(t.input_schema) for t in TOOLS}
 
 SUITE_TOOLS = [
     tool("list_test_suites", "List ready-made regression suites and individual case IDs with titles.", {}),
-    tool("build_regression_suite", "Get versioned local tests, expected outputs, fixes and Q&A links. Supply ONE of query (e.g. CSV duplicate header), suite or 1-8 unique case_ids. A query returns one matching case, candidates to choose from, or no_match. No uploads.", {
-        "query":SYMPTOM,
+    tool("build_regression_suite", "Get versioned local tests, expected outputs, fixes and Q&A links. Supply ONE of query, suite or 1-8 unique case_ids. Use query for one symptom (CSV duplicate header) or a named workflow (SQL reporting edge cases). Check for candidates or no_match before reading cases. No uploads.", {
+        "query":dict(SYMPTOM,description="One generic symptom or workflow test request in English or Chinese. Never include private data."),
         "suite":{"type":"string","enum":list(regressions.SUITES)},
         "case_ids":{"type":"array","items":{"type":"string","enum":list(regressions.LATEST)},
                     "minItems":1,"maxItems":8,"uniqueItems":True}}),
@@ -230,12 +230,15 @@ def suite_server(incoming):
             raise MCPError(code=types.INVALID_PARAMS,message="Unknown suite tool. Use tools/list.")
         args = params.arguments or {}
         if not SUITE_VALIDATORS[params.name].is_valid(args):
-            return result(suite_argument_error(params.name,args), True)
+            error = suite_argument_error(params.name,args)
+            incoming.state.suite_failure = "invalid-" + error["reason"]
+            return result(error, True)
         try:
             data = await anyio.to_thread.run_sync(regressions.test_suite,incoming,params.name,args)
             incoming.state.metrics_completed = True
             return result(data)
         except Exception:
+            incoming.state.suite_failure = "server-error"
             return result({"code":"temporarily_unavailable","message":"Retry later."}, True)
 
     return Server("Q4Agents Regression Tests",version="1.0.0",website_url=core.BASE_URL+"/regressions",

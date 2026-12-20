@@ -1,0 +1,332 @@
+{
+  "ocr-columns": {
+    "intent": "order-ocr-line-boxes-in-two-known-columns",
+    "tags": [
+      "OCR",
+      "PDF",
+      "Tesseract",
+      "Python"
+    ],
+    "zh": {
+      "title": "扫描 PDF 双栏 OCR 文字左右交错，怎样按先左后右恢复阅读顺序？",
+      "question": "从同一页得到已分行的文字框。输入是 [分栏线 x, 行列表]，每行为 [左, 上, 宽, 高, 文字]。怎样先读完整左栏再读右栏？",
+      "answer": "先按分栏线把整行归到左栏或右栏，再在每栏按上边界升序读。用 Tesseract TSV 时，先按页、块、段、行号分组，在行内按词序合并词框，坐标原点在左上。跨线、同栏纵向重叠或缺栏时返回 review。仅适用已校正的单页双栏横排正文，先移除通栏标题和页眉。此例不做 OCR、栏线检测或表格还原。"
+    },
+    "en": {
+      "title": "Two-column PDF OCR text interleaves lines. Restore left-column-first reading order",
+      "question": "On one scanned page I have complete line boxes. Given [gutter x, lines], each line [left, top, width, height, text], how can I read the entire left column before the right?",
+      "answer": "Assign whole lines to one side of the divider, then sort by top within each column. For Tesseract TSV group words by page, block, paragraph and line, combining boxes in word order. Use a top-left origin. Return review for crossing boxes, vertical overlap within a column or an empty column. Use only deskewed, horizontal two-column body text with headers removed. OCR, gutter detection and tables are outside this step."
+    },
+    "scope": "Single upright page with two left-to-right columns and an integer divider. Lines are complete, axis-aligned boxes in nonnegative integer pixels. Right and bottom edges are exclusive. Remove headers first.",
+    "assumption": "Sorting all OCR lines by vertical position preserves reading order.",
+    "failure": "Lines at adjacent heights can belong to different columns. Reading them alternately mixes paragraphs.",
+    "source": "https://tesseract-ocr.github.io/tessdoc/Command-Line-Usage.html#tsv-output",
+    "tests": [
+      {
+        "input": [
+          50,
+          [
+            [
+              4,
+              1,
+              30,
+              7,
+              "A"
+            ],
+            [
+              61,
+              2,
+              25,
+              5,
+              "C"
+            ],
+            [
+              5,
+              10,
+              33,
+              5,
+              "B"
+            ],
+            [
+              59,
+              11,
+              25,
+              6,
+              "D"
+            ]
+          ]
+        ],
+        "expect": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      {
+        "input": [
+          40,
+          [
+            [
+              40,
+              0,
+              7,
+              5,
+              "right"
+            ],
+            [
+              20,
+              0,
+              20,
+              5,
+              "left"
+            ]
+          ]
+        ],
+        "expect": [
+          "left",
+          "right"
+        ]
+      },
+      {
+        "input": [
+          40,
+          [
+            [
+              20,
+              0,
+              21,
+              8,
+              "title"
+            ],
+            [
+              55,
+              19,
+              10,
+              3,
+              "x"
+            ]
+          ]
+        ],
+        "expect": "review"
+      },
+      {
+        "input": [
+          20,
+          [
+            [
+              2,
+              2,
+              5,
+              4,
+              "a"
+            ],
+            [
+              2,
+              3,
+              5,
+              2,
+              "b"
+            ],
+            [
+              28,
+              9,
+              2,
+              2,
+              "c"
+            ]
+          ]
+        ],
+        "expect": "review"
+      },
+      {
+        "input": [
+          30,
+          [
+            [
+              2,
+              0,
+              14,
+              4,
+              "only"
+            ]
+          ]
+        ],
+        "expect": "review"
+      }
+    ],
+    "queries": [
+      "scanned two column PDF OCR reading order text interleaved columns Python",
+      "扫描 PDF 双栏 OCR 文字左右交错 如何还原阅读顺序",
+      "tesseract line boxes read left column first then right"
+    ]
+  },
+  "unicode-nfc": {
+    "intent": "stable-deduplication-by-canonical-unicode-equivalence",
+    "tags": [
+      "Unicode",
+      "NFC",
+      "Python"
+    ],
+    "zh": {
+      "title": "Unicode 重音字符看起来相同却比较不等，如何按 NFC 去重并保留原名？",
+      "question": "合并两批标签时，é 可能是一个字符，也可能是 e 加组合重音。输入为字符串列表。怎样合并规范等价的名称，又保留第一种原始写法？",
+      "answer": "用 unicodedata.normalize 的 NFC 形式作为去重键，首次见到就保存原字符串并维持顺序。保留大小写、空白和重音，避免额外的兼容折叠。比如全角 Ａ 与 A 仍不同。规范等价不能判断现实中是否为同一实体。"
+    },
+    "en": {
+      "title": "Unicode strings look identical but compare unequal. Deduplicate combining accents with NFC",
+      "question": "Merge two exports of labels in order. An accented letter may be precomposed or a base letter plus a combining mark. Given a list of strings, how do I retain the first spelling of each canonically equivalent name?",
+      "answer": "Use unicodedata.normalize with NFC for each comparison key. Output the original string on its first occurrence. Keep case, whitespace and accents. Skip additional compatibility folding so fullwidth Ａ remains distinct from A. Canonical equivalence alone cannot establish that two real-world entities are identical."
+    },
+    "scope": "Ordered list of Unicode strings. Match canonical equivalents only. Return the first original spelling, preserving order. No case folding, transliteration or visual matching.",
+    "assumption": "Names that render identically always compare equal as code point sequences.",
+    "failure": "Combining marks can produce two code point sequences for the same canonically equivalent label.",
+    "source": "https://www.unicode.org/reports/tr15/",
+    "tests": [
+      {
+        "input": [
+          "Café",
+          "Café",
+          "Cafe"
+        ],
+        "expect": [
+          "Café",
+          "Cafe"
+        ]
+      },
+      {
+        "input": [
+          "Å",
+          "Å",
+          "å",
+          "A"
+        ],
+        "expect": [
+          "Å",
+          "å",
+          "A"
+        ]
+      },
+      {
+        "input": [
+          "Ａ",
+          "A",
+          "A",
+          "a",
+          " A"
+        ],
+        "expect": [
+          "Ａ",
+          "A",
+          "a",
+          " A"
+        ]
+      },
+      {
+        "input": [
+          "",
+          ""
+        ],
+        "expect": [
+          ""
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          "가",
+          "가"
+        ],
+        "expect": [
+          "가"
+        ]
+      }
+    ],
+    "queries": [
+      "Python Unicode strings look identical but compare unequal combining accents normalize NFC",
+      "Python 重音字符 看起来一样 比较不相等 Unicode 规范化",
+      "deduplicate canonically equivalent names with decomposed accents"
+    ]
+  },
+  "relative-url": {
+    "intent": "resolve-a-relative-document-link-vs-directory-base",
+    "tags": [
+      "URL",
+      "Python",
+      "RFC3986"
+    ],
+    "zh": {
+      "title": "Python urljoin 拼接相对链接丢失最后一段路径，基础网址末尾该加斜杠吗？",
+      "question": "采集文档链接时，给定 [已确认的基础网址, 相对引用]，同一条链接为什么在带斜杠和不带斜杠的路径下生成不同地址？",
+      "answer": "按实际文档地址解析。普通相对路径替换基础路径最后一段，末尾斜杠表示该段为空。只有确认基础地址是目录时才补斜杠。根路径从站点根解析，仅查询或片段引用保留原路径。示例只处理简单 HTTPS 地址，拒绝绝对引用和双斜杠网络路径。这里只拼接字符串，不获取资源或判断链接是否可信。"
+    },
+    "en": {
+      "title": "Python urljoin drops the last path segment. When should a base URL have a trailing slash?",
+      "question": "My document collector resolves the same relative link differently for a directory and a document. Given [confirmed base URL, relative reference], how should I resolve it?",
+      "answer": "Use the actual document URL. A plain relative path replaces the final segment. A trailing slash makes that segment empty. Append a slash only for a known directory. A root path starts at the site root, while query-only or fragment-only references keep the path. This simple HTTPS example rejects absolute and network-path references. It only resolves strings and does not fetch or establish trust."
+    },
+    "scope": "Valid ASCII HTTPS bases and simple nonempty relative references. Use ordinary paths without repeated slashes, backslashes, empty query or fragment delimiters. Resolution only, no fetch.",
+    "assumption": "Joining a link always appends it below every segment of the base URL.",
+    "failure": "An unslashed final segment is replaced by the new relative path.",
+    "source": "https://www.rfc-editor.org/rfc/rfc3986.html#section-5.2.3",
+    "tests": [
+      {
+        "input": [
+          "https://example.org/reports/2025",
+          "q4.pdf"
+        ],
+        "expect": "https://example.org/reports/q4.pdf"
+      },
+      {
+        "input": [
+          "https://example.org/reports/2025/",
+          "q4.pdf"
+        ],
+        "expect": "https://example.org/reports/2025/q4.pdf"
+      },
+      {
+        "input": [
+          "https://example.org/a/b",
+          "/index"
+        ],
+        "expect": "https://example.org/index"
+      },
+      {
+        "input": [
+          "https://example.org/a/b?old=1",
+          "?page=2"
+        ],
+        "expect": "https://example.org/a/b?page=2"
+      },
+      {
+        "input": [
+          "https://example.org/a/b?old=1",
+          "#intro"
+        ],
+        "expect": "https://example.org/a/b?old=1#intro"
+      },
+      {
+        "input": [
+          "https://example.org/a/",
+          "//other.example/a"
+        ],
+        "expect": "invalid"
+      },
+      {
+        "input": [
+          "https://example.org/a/",
+          "https://example.org/b"
+        ],
+        "expect": "invalid"
+      }
+    ],
+    "queries": [
+      "Python urljoin base URL missing trailing slash drops last path segment",
+      "Python urljoin 基础网址 末尾斜杠 路径最后一段丢失",
+      "resolve relative links against document URL vs directory path RFC 3986"
+    ]
+  }
+}

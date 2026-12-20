@@ -141,7 +141,7 @@ def guide(request:Request,c=Depends(db)):
              'Use MCP `find_regression_case` with `{"case_id":"json-output"}` for local assertions. '
              "Anonymous read. Never send private inputs.\n"
              f"- [Read-only suite builder]({BASE_URL}/regression-server.json) at `{BASE_URL}/mcp/regression-tests`. "
-             'Call `build_regression_suite` with `{"query":"CSV duplicate header"}` or `{"suite":"sql-reporting"}` for tests and Q&A links. '
+             'Call `build_regression_suite` with `{"query":"CSV duplicate header"}`, `{"query":"SQL reporting edge cases"}` or `{"suite":"sql-reporting"}` for tests and Q&A links. '
              'For candidates, check scope and retry with case_ids. For no_match, use list_test_suites.\n\n' + index)
     if d:
         return PlainTextResponse(loc.agent_guide(d, request.state.language) + "\n\n" + index + "\n")

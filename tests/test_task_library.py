@@ -165,3 +165,16 @@ def test_workbook_pointer_and_batch_boundaries():
         assert lookup([[99],pointer])=={"found":False}
     assert solutions.zip_length([["x",None],[False,3]])==[["x",False],[None,3]]
     assert solutions.zip_length([[1,2,3],[0,1]])=="invalid"
+
+
+def test_columns_canonical_equivalence_and_link_boundaries():
+    order=solutions.ocr_columns
+    assert order([16,[[16,0,10,3,"C"],[0,3,16,3,"B"],[0,0,16,3,"A"]]])==["A","B","C"]
+    for row in ([12,2,5,1,"wide"],[0,-1,5,1,"outside"],[0,0,0,2,"empty"],[False,0,5,2,"flag"]):
+        assert order([16,[row,[18,0,9,1,"ok"]]])=="review"
+    assert solutions.unicode_nfc(["n\u0303","ñ","N","n","Ñ","n "])==["n\u0303","N","n","Ñ","n "]
+    assert solutions.unicode_nfc(["ﬀ","ff"])==["ﬀ","ff"]
+    base="https://example.org/v3/report/index.html?lang=en"
+    assert solutions.relative_url([base,"../summary"])=="https://example.org/v3/summary"
+    for ref in ("//example.org/","https://example.org/","",r"one\two"):
+        assert solutions.relative_url([base,ref])=="invalid"

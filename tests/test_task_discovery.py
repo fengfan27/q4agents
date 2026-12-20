@@ -25,7 +25,8 @@ QUERIES = {
     "JSON cursor pagination":None,
     "JSON Pointer CSS cursor color":None,
     "CSV sorting":None,
-    "scanned two column PDF OCR reading order text interleaved columns Python":None,
+    "scanned two column PDF OCR reading order text interleaved columns Python":"ocr-columns",
+    "NFC payment card reader":None,
 }
 
 
@@ -194,3 +195,52 @@ def test_suite_query_read_is_a_subset_and_attributed_once():
     assert (metrics["suite_query_reads"],metrics["suite_reads"],metrics["mcp_data"])==(2,3,3)
     signals=ops_monitor.batch_activity(traffic,dict(batch="2026-12-19",start=day,end=day))
     assert signals[day]=={"samples":1,"topic/excel-date/samples":1}
+
+
+def test_only_match_supported_sql_operations(remote):
+    client,_ = remote
+    publish(client)
+    for q in ("SQLite COUNT ignores NULL rows","SQLite WHERE field = NULL returns no rows",
+              "SQLite ORDER BY NULLS LAST","SQLite 查询字段为空值 如何用 IS NULL",
+              "join strings in order Python","扫描 PDF 三栏 OCR 阅读顺序","PDF OCR page rotation",
+              "JSON import regression tests for JSON5","private-example-text"):
+        assert not regressions.matches(q), q
+        assert call(client,"search",{"query":q})["result"]=="no_match", q
+    q="Python urljoin order endpoint dropped path"
+    assert "reconcile" not in regressions.matches(q)
+    assert call(client,"search",{"query":q})["items"][0]["question_id"]=="ask_relative-url"
+    for q in ("SQLite UPSERT NULL keep existing value","SQLite ON CONFLICT DO UPDATE COALESCE NULL"):
+        assert regressions.matches(q)==["sqlite-null"]
+        reply=call(client,"search",{"query":q})
+        assert reply["result"]=="guide" and "/sqlite-null" in reply["guides"][0]["url"]
+
+
+def test_workflow_requests_and_private_error_categories(remote,monkeypatch):
+    client,_ = remote
+    publish(client)
+    def build(**args):
+        msg={"jsonrpc":"2.0","id":7,"method":"tools/call",
+             "params":{"name":"build_regression_suite","arguments":args}}
+        return client.post(regressions.SUITE_PATH,json=msg,headers=ACCEPT).json()["result"]["structuredContent"]
+
+    assert set(regressions.WORKFLOWS)==set(regressions.SUITES)
+    for q,label in (("CSV to SQL regression tests","csv-to-sql"),("JSON import test cases","json-import"),
+                    ("SQL reporting edge cases","sql-reporting"),("API 同步回归测试","api-sync"),
+                    ("日历测试用例","calendar"),("Regression tests for CSV import to SQL","csv-to-sql"),
+                    ("SQL 报表边界用例","sql-reporting"),("test cases for API sync","api-sync"),
+                    ("Edge cases for JSON ingestion","json-import"),("ＣＳＶ 导入 SQL 测试套件","csv-to-sql"),
+                    ("calendar regression tests","calendar"),("API synchronisation tests","api-sync")):
+        assert build(query=q)==build(suite=label), q
+    for q in ("calendar color export","API sync custom OAuth flow","SQL reporting and calendar tests",
+              "calendar","secret-data","JSON import regression tests for JSON5"):
+        d=build(query=q)
+        assert d["result"]=="no_match" and "cases" not in d and set(d["suites"])==set(regressions.SUITES)
+    assert build(suite="secret-data")["code"]=="invalid_arguments"
+    def broken(*args):
+        raise ValueError("secret-data")
+    monkeypatch.setattr(regressions,"test_suite",broken)
+    assert build(suite="calendar")["code"]=="temporarily_unavailable"
+    rows=stats(client)["task_daily"]
+    assert "secret-data" not in json.dumps(rows)
+    assert {r["subject"] for r in rows if r["outcome"]=="error"}=={"invalid-suite","server-error"}
+    assert sum(r["requests"] for r in rows if r["subject"].startswith("workflow:"))==12

@@ -241,7 +241,8 @@ def record(request, response):
     statements.append((DAILY,fields+tuple(map(int,values))))
     signal = getattr(state,"task_signal",None)
     if failed and (tool in regressions.TASKS or tool in regressions.SUITE_TOOLS):
-        signal = (tool,"","error",0)
+        # Only fixed validation categories, never the input or exception.
+        signal = (tool,getattr(state,"suite_failure",""),"error",0)
     if signal:
         statements.append(("INSERT INTO task_daily VALUES(?,?,?,?,?,?,?,1) ON CONFLICT DO UPDATE SET requests=requests+1",
                            (day,kind,source,*signal)))
