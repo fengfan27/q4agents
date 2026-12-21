@@ -253,6 +253,16 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
             score += 1.2 * weight
             matched.update(answer_hits)
         recognized = editorial and qid in tasks
+        if editorial and not recognized and not q.wants_fixtures:
+            # Keep explicit operations in scope even for short queries. A body
+            # mention of "per", "group" or "NULL" alone is weak evidence.
+            required = q.terms & {"rstrip","removesuffix","dumps","excel"}
+            if "count" in q.terms and q.terms & {"excel","sql","sqlite"}:
+                required.add("count")
+            if required - matched:
+                continue
+            if "sql" in q.terms and not {"sql","sqlite"} & matched:
+                continue
         if recognized and not (q.diagnostics - matched):
             score += 7
         elif not q.relevant(matched):

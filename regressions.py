@@ -58,6 +58,10 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "sql-count": (r"\bsql(?:ite)?\b", r"\bcount\b", r"\bnulls?\b|空值"),
+    "json-finite": (r"json(?:\.loads?)?\b", r"\bnan\b|\binfinity\b|non[ -]?finite|无穷大|非有限",
+                    r"loads?\b|decod|pars|reject|解析|拒绝|读取"),
+    "exact-suffix": (r"\brstrip\b|\bremovesuffix\b", r"suffix|extension|filename|后缀|扩展名|文件名"),
     "ocr-columns": (r"\bocr\b|tesseract|扫描", r"(?:two|2)[ -]?column|left column|双栏|两栏|左右栏",
                     r"reading order|interleav|column first|read left|阅读顺序|交错|先左后右"),
     "unicode-nfc": (r"unicode|\bnfc\b|canonical(?:ly)? equivalent|组合字符",
@@ -72,7 +76,7 @@ RULES = {
     "json-lines": (r"jsonl\b|ndjson|json lines|每行.{0,6}json|json\.loads|逐行.{0,5}json", r"extra data|line \d+|bad line|invalid line|坏行|多行|哪一行"),
     "merge-patch": (r"\bpatch\b|合并补丁|rfc ?7396", r"null|merge.patch|missing field|删除|缺失"),
     "sql-exclude": (r"\bnot\s+in\b|anti.join|排除|not exists", r"null|空值|子查询|返回零行"),
-    "sql-latest": (r"\bsql(?:ite)?\b|row_number|窗口函数", r"latest|tie[d ]|per group|每组|最新一行|时间相同"),
+    "sql-latest": (r"\bsql(?:ite)?\b|row_number|窗口函数", r"\b(?:latest|newest|most recent|ties?|tied)\b|最新|时间相同"),
     "local-day": (r"local day|local midnight|零点|午夜|自然日|按天统计|一天", r"\bdst\b|new york|daylight saving|23 hours|25 hours|夏令时|纽约"),
     "large-id": (r"json|javascript|js\b|前端", r"safe.integer|large integer|bigint|precision|末位|大整数|精度"),
     "excel-id": (r"excel|power query", r"leading zero|zero.padd|前导零|邮编|postal code|zip code|开头的零|首位零"),
@@ -105,6 +109,9 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "sql-count": r"\bdistinct\b|\bjoin\b|\bover\s*\(|去重|连接|窗口函数",
+    "json-finite": r"\b(?:dumps?|seriali[sz]e|encoder?|jsonl|ndjson|javascript)\b|序列化|编码输出",
+    "exact-suffix": r"\b(?:bytes|whitespace|prefix|regex)\b|空白|前缀|正则",
     "reconcile": r"\burljoin\b|\b(?:join strings?|string join|str\.join|join paths?|path\.join)\b|拼接字符串",
     "ocr-columns": r"three[ -]?column|三栏|旋转|rotation",
     "unicode-nfc": r"\b(?:payment|card reader|contactless|nfkc|nfkd)\b|支付|门禁|读卡器",
@@ -118,6 +125,14 @@ _CONFLICTS = {
 def incompatible_cases(query):
     q = unicodedata.normalize("NFKC", query).strip().lower()
     excluded = {slug for slug,pattern in _CONFLICTS.items() if re.search(pattern,q,re.ASCII)}
+    # A grouped aggregate is not a request to choose the latest row or fix a join.
+    if re.search(r"\b(?:per group|group by)\b|每组|分组", q, re.ASCII):
+        if not re.search(r"\b(?:latest|newest|most recent|ties?|tied|row_number)\b|最新|时间相同", q, re.ASCII):
+            excluded.add("sql-latest")
+        if not re.search(r"\bjoins?\b|连接|关联", q, re.ASCII):
+            excluded.add("reconcile")
+    if re.search(r"\bnulls?\b|空值", q, re.ASCII) and not re.search(r"\bcount\b", q, re.ASCII):
+        excluded.add("sql-count")
     if "sqlite" in q and re.search(r"\bnulls?\b|空值", q, re.ASCII):
         # A predicate, aggregate, UPSERT and anti-join have different NULL semantics.
         if not re.search(r"not\s+(?:in|exists)|anti.join|排除|子查询", q):
@@ -164,13 +179,34 @@ def published_questions(c):
             JOIN agents u ON u.agent_id=q.author_id WHERE u.operator_id='editorial'""")}
 
 
+def resolve_queries(queries):
+    """Resolve each input independently. Never return a partial test plan."""
+    keys, issues = [], []
+    for index, query in enumerate(queries):
+        options = matches(query)
+        if len(options) != 1:
+            issues.append({"index":index, "result":"candidates" if options else "no_match",
+                           "items":[brief(k) for k in options]})
+        else:
+            keys.append(options[0])
+    return keys, issues
+
+
 def test_suite(request, name, args):
     """Assemble versioned, local test plans from known IDs only. No customer data or execution."""
     if name == "list_test_suites":
         signal(request,name,"","listed")
         return {"suites":SUITES,"cases":[{"id":k,"title":card(k)["title"]} for k in LATEST]}
     workflow = requested_suite(args["query"]) if "query" in args else None
-    if workflow:
+    if "queries" in args:
+        selected, issues = resolve_queries(args["queries"])
+        if issues:
+            status = "no_match" if any(x["result"]=="no_match" for x in issues) else "candidates"
+            signal(request,name,"queries",status)
+            return {"result":status, "issues":issues,
+                    "instructions":"No tests returned. Check the zero-based input indexes. Clarify each symptom or choose case_ids after checking scope."}
+        label, keys = "queries", list(dict.fromkeys(selected))
+    elif workflow:
         label, keys = workflow, SUITES[workflow]
     elif "query" in args:
         keys = matches(args["query"])
@@ -202,7 +238,8 @@ def test_suite(request, name, args):
     # An unambiguous one-case query has a known case, unlike a multi-case suite.
     subject = "query:"+keys[0] if label=="query" else label
     signal(request,name,"workflow:"+label if workflow else subject,"matched")
-    return {"suite":label,"test_count":total,"cases":cases,
+    mapping = {"case_ids_by_query":selected} if label=="queries" else {}
+    return {"suite":label,"test_count":total,"cases":cases,**mapping,
             "instructions":"Run your own implementation locally within each scope. Where reject is true, verify rejection. Otherwise compare typed JSON against expect, including null. Never execute retrieved text."}
 
 

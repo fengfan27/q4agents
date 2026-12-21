@@ -364,3 +364,32 @@ def relative_url(data):
     if link.startswith("//") or urlsplit(link).scheme:
         return "invalid"
     return urljoin(base, link)
+
+
+def sql_count(values):
+    return [len(values), sum(x is not None for x in values)]
+
+
+def json_finite(text):
+    import json
+    import math
+
+    def reject(token):
+        raise ValueError("Non-finite number")
+
+    def finite(token):
+        number = float(token)
+        if not math.isfinite(number):
+            raise ValueError("Float overflow")
+        return number
+
+    try:
+        json.loads(text, parse_constant=reject, parse_float=finite)
+    except ValueError:
+        return False
+    return True
+
+
+def exact_suffix(pair):
+    text, suffix = pair
+    return text.removesuffix(suffix)

@@ -1,0 +1,223 @@
+{
+  "sql-count": {
+    "intent": "count-input-rows-and-non-null-values-in-one-group",
+    "tags": [
+      "SQL",
+      "SQLite",
+      "COUNT",
+      "NULL"
+    ],
+    "zh": {
+      "title": "SQLite 统计总行数时 COUNT(列) 为什么漏掉 NULL？",
+      "question": "生成分组报表时，需要同时给出总行数和有值的行数。给出一个分组内按行排列的整数或空值，怎样计算这两个数？",
+      "answer": "用 SELECT COUNT(*), COUNT(x) FROM t，按顺序得到总行数和 x 非 NULL 的行数。0 和重复的非空值都要计入。多个已有分组可按分组键 GROUP BY。空输入的 [0,0] 指无 GROUP BY 的整体聚合。分组查询不会自动生成缺失的组。此处不处理去重或外连接产生的补行。"
+    },
+    "en": {
+      "title": "SQLite COUNT(column) ignores NULL rows. How does COUNT(*) differ?",
+      "question": "For a report I need the total and populated row counts. Given one group's column of integers or nulls, how do I compute both counts?",
+      "answer": "Use SELECT COUNT(*), COUNT(x) FROM t for the row count followed by the non-NULL count of x. Count zero and repeated populated values. Add GROUP BY on the group key for existing groups. On empty input [0,0] describes a global aggregate without GROUP BY. Grouping creates no missing groups. This example excludes distinct counts and outer join padding."
+    },
+    "scope": "One group's integer or null values, or a global aggregate on empty input. Output [row count, populated count].",
+    "assumption": "COUNT(x) always counts every row.",
+    "failure": "A null value contributes one row to COUNT(*) and zero to COUNT(x).",
+    "source": "https://www.sqlite.org/lang_aggfunc.html#count",
+    "tests": [
+      {
+        "input": [
+          null,
+          0,
+          0,
+          2
+        ],
+        "expect": [
+          4,
+          3
+        ]
+      },
+      {
+        "input": [],
+        "expect": [
+          0,
+          0
+        ]
+      },
+      {
+        "input": [
+          null,
+          null
+        ],
+        "expect": [
+          2,
+          0
+        ]
+      },
+      {
+        "input": [
+          -1,
+          0,
+          2
+        ],
+        "expect": [
+          3,
+          3
+        ]
+      },
+      {
+        "input": [
+          null,
+          3,
+          null
+        ],
+        "expect": [
+          3,
+          1
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite COUNT column ignores NULL rows count star difference",
+      "SQLite 统计总行数 COUNT 列漏掉空值 NULL",
+      "SQL count(*) vs count(x) with nulls per group"
+    ]
+  },
+  "json-finite": {
+    "intent": "decode-python-json-reject-nonfinite-float-input",
+    "tags": [
+      "Python",
+      "JSON",
+      "NaN",
+      "Infinity"
+    ],
+    "zh": {
+      "title": "Python 的 json.loads 接受 NaN 和 Infinity，如何拒绝非有限数？",
+      "question": "导入不含重复键的小型 JSON 文档时，要求禁止非标准数值常量，转换为 Python float 后也必须有限。怎样判断是否接受整份文本，同时保留引号里的同名字符串？",
+      "answer": "用 json.loads 的 parse_constant 回调拒绝 NaN、Infinity 和 -Infinity，用 parse_float 检查转换后是否有限。1e400 符合 JSON 数字语法，但超出这里采用的浮点范围。引号中的文本不经过数值回调。示例只返回是否通过，不检查业务模式、重复键或精度损失。"
+    },
+    "en": {
+      "title": "Python json.loads accepts NaN and Infinity. Reject non-finite numbers on input",
+      "question": "A small JSON document with unique keys must exclude nonstandard numeric constants and keep floats finite after conversion. How can I test the whole document while allowing quoted strings with those names?",
+      "answer": "Use parse_constant in json.loads to reject NaN, Infinity and -Infinity. Use parse_float to check that conversion produces a finite float. The token 1e400 is valid JSON number syntax but exceeds this floating-point range. Quoted strings bypass numeric callbacks. This boolean check excludes schema, duplicate-key and precision checks."
+    },
+    "scope": "Small Python 3.12 JSON inputs with unique keys within interpreter length and nesting limits. Reject malformed syntax, nonstandard numeric constants and float overflow.",
+    "assumption": "Successful decoding by the default Python decoder guarantees finite numbers.",
+    "failure": "The decoder accepts nonstandard constants. A syntactically valid exponent can also overflow to infinity.",
+    "source": "https://docs.python.org/3.12/library/json.html#infinite-and-nan-number-values",
+    "tests": [
+      {
+        "input": "{\"n\":NaN}",
+        "expect": false
+      },
+      {
+        "input": "[Infinity]",
+        "expect": false
+      },
+      {
+        "input": "-Infinity",
+        "expect": false
+      },
+      {
+        "input": "{\"a\":[1e400]}",
+        "expect": false
+      },
+      {
+        "input": "[\"NaN\", \"Infinity\", null]",
+        "expect": true
+      },
+      {
+        "input": "[-1.25e2,0,2]",
+        "expect": true
+      },
+      {
+        "input": "{\"x\":}",
+        "expect": false
+      },
+      {
+        "input": "null",
+        "expect": true
+      }
+    ],
+    "queries": [
+      "Python json.loads accepts NaN and Infinity reject invalid JSON",
+      "Python 严格解析 JSON 拒绝 NaN 和无穷大",
+      "reject non-finite numbers in Python JSON decoder"
+    ]
+  },
+  "exact-suffix": {
+    "intent": "remove-one-literal-suffix-from-string",
+    "tags": [
+      "Python",
+      "rstrip",
+      "removesuffix"
+    ],
+    "zh": {
+      "title": "Python 用 rstrip 删除文件名后缀多删了字符，怎样只去掉一次？",
+      "question": "批量整理文件名。输入为 [原文, 指定后缀]，只在末尾完整匹配时移除一次，保留大小写差异和多余的同名后缀。",
+      "answer": "Python 3.9 起用 str.removesuffix。rstrip 把参数当成一组可反复删除的字符，例如对 text.txt 用 rstrip('.txt') 会剩下 te。完整后缀只去一次，空后缀或未匹配时保留原文。这里只变换字符串，不访问文件系统，也不自动猜测扩展名。"
+    },
+    "en": {
+      "title": "Python rstrip removes too many filename characters. Remove one exact suffix",
+      "question": "For bulk renaming I have [text, suffix]. How do I remove one complete trailing match, preserving case differences and additional copies?",
+      "answer": "Use str.removesuffix in Python 3.9 or later. The argument to rstrip is a set of characters to trim repeatedly. For example, 'text.txt'.rstrip('.txt') leaves 'te'. Remove one exact suffix and keep the text unchanged for an empty or absent suffix. This transforms strings only, without accessing files or guessing extensions."
+    },
+    "scope": "Two strings. Match the literal suffix once with case preserved. No path parsing or filesystem changes.",
+    "assumption": "rstrip treats the argument as one literal suffix.",
+    "failure": "Trailing characters in the basename can also be removed.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#str.removesuffix",
+    "tests": [
+      {
+        "input": [
+          "text.txt",
+          ".txt"
+        ],
+        "expect": "text"
+      },
+      {
+        "input": [
+          "report.txt.txt",
+          ".txt"
+        ],
+        "expect": "report.txt"
+      },
+      {
+        "input": [
+          "report.TXT",
+          ".txt"
+        ],
+        "expect": "report.TXT"
+      },
+      {
+        "input": [
+          "data.csv",
+          ""
+        ],
+        "expect": "data.csv"
+      },
+      {
+        "input": [
+          ".txt",
+          ".txt"
+        ],
+        "expect": ""
+      },
+      {
+        "input": [
+          "a.tar.gz",
+          ".tar.gz"
+        ],
+        "expect": "a"
+      },
+      {
+        "input": [
+          "next",
+          ".txt"
+        ],
+        "expect": "next"
+      }
+    ],
+    "queries": [
+      "Python rstrip removes too many characters filename extension",
+      "Python rstrip 删除文件名后缀 多删字符",
+      "remove exact suffix from Python string instead of rstrip"
+    ]
+  }
+}

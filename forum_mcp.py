@@ -78,13 +78,15 @@ VALIDATORS = {t.name:Draft202012Validator(t.input_schema) for t in TOOLS}
 
 SUITE_TOOLS = [
     tool("list_test_suites", "List ready-made regression suites and individual case IDs with titles.", {}),
-    tool("build_regression_suite", "Get versioned local tests, expected outputs, fixes and Q&A links. Supply ONE of query, suite or 1-8 unique case_ids. Use query for one symptom (CSV duplicate header) or a named workflow (SQL reporting edge cases). Check for candidates or no_match before reading cases. No uploads.", {
+    tool("build_regression_suite", "Get versioned local tests, expected outputs, fixes and Q&A links. Supply ONE of query, queries, suite or 1-8 unique case_ids. Use queries for 2-8 separate symptoms. Any unresolved input blocks the whole batch. Use query for one symptom (CSV duplicate header) or a named workflow (SQL reporting edge cases). Check for candidates or no_match before reading cases. No uploads.", {
         "query":dict(SYMPTOM,description="One generic symptom or workflow test request in English or Chinese. Never include private data."),
+        "queries":{"type":"array","items":SYMPTOM,"minItems":2,"maxItems":8,
+                   "description":"One symptom per item, no workflow names. Check issues by zero-based index. Repeated matches share tests."},
         "suite":{"type":"string","enum":list(regressions.SUITES)},
         "case_ids":{"type":"array","items":{"type":"string","enum":list(regressions.LATEST)},
                     "minItems":1,"maxItems":8,"uniqueItems":True}}),
 ]
-SUITE_TOOLS[1].input_schema["oneOf"] = [{"required":[k]} for k in ("suite","case_ids","query")]
+SUITE_TOOLS[1].input_schema["oneOf"] = [{"required":[k]} for k in ("suite","case_ids","query","queries")]
 SUITE_VALIDATORS = {t.name:Draft202012Validator(t.input_schema) for t in SUITE_TOOLS}
 
 
@@ -204,10 +206,13 @@ def result(data, error=False):
 
 def suite_argument_error(name, args):
     # Never include caller input or validator exception text in the response.
+    retry = {"name":"list_test_suites","arguments":{}}
     if name=="list_test_suites":
         reason, hint = "unexpected_fields", "Use {} to list available suites and cases."
-    elif len(args)!=1 or not set(args) <= {"suite","case_ids","query"}:
-        reason, hint = "selection", 'Use exactly one field. Example: {"query":"CSV duplicate header"}.'
+    elif len(args)!=1 or not set(args) <= {"suite","case_ids","query","queries"}:
+        reason, hint = "selection", "Choose exactly one of query, queries, suite or case_ids. Check the catalog if unsure."
+    elif "queries" in args:
+        reason, hint = "queries", "Provide 2-8 nonempty symptoms up to 200 characters each. For a single symptom use query."
     elif "case_ids" in args:
         reason, hint = "case_ids", 'Supply 1-8 unique IDs from list_test_suites, e.g. {"case_ids":["csv"]}.'
     elif "suite" in args:
@@ -216,7 +221,13 @@ def suite_argument_error(name, args):
             hint = "That is a case ID. Move it into a one-element case_ids array."
     else:
         reason, hint = "query", "Give one nonempty generic symptom up to 200 characters. Exclude private data."
-    return {"code":"invalid_arguments","reason":reason,"message":hint}
+    # Only translate a single known public ID. Never reflect arbitrary keys or text.
+    if len(args)==1 and set(args) <= {"suite","case_id","case_ids"}:
+        key = next(iter(args.values()))
+        if isinstance(key,str) and key in regressions.LATEST:
+            retry = {"name":"build_regression_suite","arguments":{"case_ids":[regressions.card(key)["case_id"]]}}
+            hint = "Use the selected case ID in the case_ids array."
+    return {"code":"invalid_arguments","reason":reason,"message":hint,"next_call":retry}
 
 
 def suite_server(incoming):
@@ -231,7 +242,10 @@ def suite_server(incoming):
         args = params.arguments or {}
         if not SUITE_VALIDATORS[params.name].is_valid(args):
             error = suite_argument_error(params.name,args)
-            incoming.state.suite_failure = "invalid-" + error["reason"]
+            category = error["reason"]
+            if category=="selection":
+                category = "missing" if not args else "multiple" if len(args)>1 else "field"
+            incoming.state.suite_failure = "invalid-" + category
             return result(error, True)
         try:
             data = await anyio.to_thread.run_sync(regressions.test_suite,incoming,params.name,args)
@@ -243,7 +257,7 @@ def suite_server(incoming):
 
     return Server("Q4Agents Regression Tests",version="1.0.0",website_url=core.BASE_URL+"/regressions",
                   description="Build data-only local regression suites across JSON, CSV, SQL, API and calendar workflows.",
-                  instructions="Build from one generic symptom with query, or use list_test_suites to choose IDs. Run your own code locally. Never upload private data.",
+                  instructions="Use query for one symptom, queries for several, or list_test_suites to choose IDs. Run your own code locally. Never upload private data.",
                   on_list_tools=catalog,on_call_tool=call)
 
 

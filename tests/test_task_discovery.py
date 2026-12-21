@@ -200,7 +200,10 @@ def test_suite_query_read_is_a_subset_and_attributed_once():
 def test_only_match_supported_sql_operations(remote):
     client,_ = remote
     publish(client)
-    for q in ("SQLite COUNT ignores NULL rows","SQLite WHERE field = NULL returns no rows",
+    for q in ("SQLite COUNT ignores NULL rows","SQL count per group including NULL"):
+        assert regressions.matches(q)==["sql-count"]
+        assert call(client,"search",{"query":q})["items"][0]["question_id"]=="ask_sql-count"
+    for q in ("SQLite WHERE field = NULL returns no rows",
               "SQLite ORDER BY NULLS LAST","SQLite 查询字段为空值 如何用 IS NULL",
               "join strings in order Python","扫描 PDF 三栏 OCR 阅读顺序","PDF OCR page rotation",
               "JSON import regression tests for JSON5","private-example-text"):
@@ -244,3 +247,57 @@ def test_workflow_requests_and_private_error_categories(remote,monkeypatch):
     assert "secret-data" not in json.dumps(rows)
     assert {r["subject"] for r in rows if r["outcome"]=="error"}=={"invalid-suite","server-error"}
     assert sum(r["requests"] for r in rows if r["subject"].startswith("workflow:"))==12
+
+
+def test_aggregate_and_adjacent_tasks_do_not_leak(remote):
+    client,_=remote
+    publish(client)
+    for phrase in ("SQL SUM per group by month", "SQLite average per group",
+                   "SQL max amount per group", "SQL count distinct per group",
+                   "SQL sum by group per group","SQL 每组平均值", "Excel COUNT NULL rows",
+                   "Python json.dumps allow_nan","Python rstrip whitespace"):
+        assert not regressions.matches(phrase), phrase
+        assert not call(client,"search",{"query":phrase})["items"], phrase
+    for phrase in ("SQL latest payment per group", "SQL 每组最新记录"):
+        assert regressions.matches(phrase)==["sql-latest"]
+
+
+def test_suite_multiple_symptoms_and_safe_recovery(remote):
+    from jsonschema import Draft202012Validator
+    from forum_mcp import SUITE_TOOLS
+    client,_=remote
+    schemas={t.name:Draft202012Validator(t.input_schema) for t in SUITE_TOOLS}
+
+    def build(**args):
+        msg={"jsonrpc":"2.0","id":7,"method":"tools/call",
+             "params":{"name":"build_regression_suite","arguments":args}}
+        return client.post(regressions.SUITE_PATH,json=msg,headers=ACCEPT).json()["result"]
+
+    terms=["CSV duplicate header","SQLite NOT IN NULL","CSV 表头重复"]
+    result=build(queries=terms)["structuredContent"]
+    assert result["case_ids_by_query"]==["csv-shape","sql-exclude","csv-shape"]
+    assert result["cases"]==build(case_ids=["csv-shape","sql-exclude"])["structuredContent"]["cases"]
+    assert result["test_count"]==sum(len(r["tests"]) for r in result["cases"])
+    assert len(build(queries=terms[:2]*4)["structuredContent"]["cases"])==2
+    ambiguous="CSV duplicate header and SQLite NOT IN NULL"
+    for more,expected in [([ambiguous],"candidates"),(["secret-input"],"no_match"),
+                          ([ambiguous,"secret-input"],"no_match"),(["API sync regression tests"],"no_match")]:
+        data=build(queries=terms[:1]+more)["structuredContent"]
+        assert data["result"]==expected and "cases" not in data and "secret-input" not in str(data)
+        assert [issue["index"] for issue in data["issues"]]==list(range(1,1+len(more)))
+    for args in ({},{"case_id":"csv"},{"suite":"sql-count"},{"case_ids":"csv"},
+                 {"case_ids":[]},{"case_ids":["secret-input"]},{"suite":"calendar","query":"secret-input"},
+                 {"queries":["secret-input"]},{"queries":terms*3},{"queries":["a"," "]},
+                 {"queries":terms,"case_ids":["csv"]},{"queries":[1,2]},{"queries":["a","x"*201]}):
+        r=build(**args)
+        assert r["isError"] and "secret-input" not in str(r)
+        nxt=r["structuredContent"]["next_call"]
+        assert schemas[nxt["name"]].is_valid(nxt["arguments"])
+        if args in ({"case_id":"csv"},{"suite":"sql-count"},{"case_ids":"csv"}):
+            assert nxt=={"name":"build_regression_suite","arguments":{"case_ids":[next(iter(args.values()))]}}
+        else:
+            assert nxt=={"name":"list_test_suites","arguments":{}}
+    rows=stats(client)["task_daily"]
+    assert "secret-input" not in json.dumps(rows)
+    assert sum(r["requests"] for r in rows if r["subject"]=="queries" and r["outcome"]=="matched")==2
+    assert {"invalid-missing","invalid-multiple","invalid-field","invalid-queries"} <= {r["subject"] for r in rows}
