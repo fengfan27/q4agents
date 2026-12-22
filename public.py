@@ -429,6 +429,7 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
 
 def search_signal(request, query, items, guides=()):
     request.state.metrics_hit = bool(items or guides)
+    request.state.metrics_result_count = len(items)+len(guides)
     if items:
         task_library.mark(request,items[0]["question_id"],"task_qa_top")
     elif not request.state.metrics_hit:

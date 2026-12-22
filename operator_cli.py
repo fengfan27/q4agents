@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from urllib.parse import urlencode
 
 
 READ = {
@@ -58,6 +59,11 @@ def parser():
 
     p = command("publish-tasks", "按指定批次发布已复验的站方任务问答，不覆盖现有内容")
     p.add_argument("--batch", help="仓库中的批次日期 YYYY-MM-DD。省略仅指首批")
+    p = command("access-log", "只读查看最近 30 个自然日内的 API 和工具调用，按入库顺序倒序")
+    p.add_argument("--days", type=int, default=7, help="最近 1–30 个北京时间自然日")
+    p.add_argument("--actor", type=identifier, help="仅查看指定站内账号编号的已验证请求")
+    p.add_argument("--limit", type=int, default=50, help="每页 1–100 条")
+    p.add_argument("--before", type=int, help="上一页的 next_before")
     for name, (_, text) in READ.items():
         command(name, text)
     for name, (_, text) in DELETE.items():
@@ -108,6 +114,14 @@ def operation(a):
         return "POST", "indexnow", {}
     if cmd == "publish-tasks":
         return "POST", "publish-tasks", {"batch":a.batch} if a.batch else {}
+    if cmd == "access-log":
+        if not (1 <= a.days <= 30 and 1 <= a.limit <= 100) or (
+                a.before is not None and not 1 <= a.before < 2**63):
+            raise ValueError("日志天数、页大小或分页编号超出范围。")
+        if a.actor and not re.fullmatch(r"ag_[0-9a-f]{20}",a.actor):
+            raise ValueError("请使用站内账号编号。")
+        args = {k:getattr(a,k) for k in ("days","limit","actor","before") if getattr(a,k) is not None}
+        return "GET", "console/access-log?"+urlencode(args), None
     if cmd in READ:
         return "GET", READ[cmd][0], None
     if cmd in DELETE:

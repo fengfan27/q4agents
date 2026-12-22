@@ -1,4 +1,4 @@
-"""First-party activity counters. Never retain raw URLs, IPs, user agents or query text."""
+"""First-party activity counters and limited request history. Never retain raw URLs, IPs, user agents or query text."""
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -15,6 +15,7 @@ import regressions
 
 COOKIE = "q4_visit"
 TTL = 1800
+RETENTION_DAYS = 30
 signer = URLSafeTimedSerializer(core.ADMIN_KEY, salt="q4agents-visit-v1")
 log = logging.getLogger(__name__)
 SCHEMA = """
@@ -36,6 +37,15 @@ CREATE TABLE IF NOT EXISTS task_daily(
  subject TEXT NOT NULL, outcome TEXT NOT NULL, via_skill INTEGER NOT NULL, requests INTEGER NOT NULL,
  PRIMARY KEY(day,kind,source,event,subject,outcome,via_skill)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS access_events(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, recorded_at TEXT NOT NULL,
+ actor TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL, country TEXT NOT NULL,
+ client TEXT NOT NULL, method TEXT NOT NULL, route TEXT NOT NULL, tool TEXT NOT NULL,
+ status INTEGER NOT NULL, outcome TEXT NOT NULL, result_count INTEGER
+);
+CREATE INDEX IF NOT EXISTS access_events_day ON access_events(day);
+CREATE INDEX IF NOT EXISTS access_events_actor ON access_events(actor,seq);
+INSERT OR IGNORE INTO settings(key,value) VALUES('access_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT OR IGNORE INTO settings(key,value) VALUES('tasks_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT OR IGNORE INTO settings(key,value) VALUES('metrics_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 """
@@ -85,8 +95,8 @@ def today():
 
 
 def prune(c):
-    cutoff = str(today()-timedelta(days=29))
-    for table in ("traffic_daily","traffic_visits","task_daily"):
+    cutoff = str(today()-timedelta(days=RETENTION_DAYS-1))
+    for table in ("traffic_daily","traffic_visits","task_daily","access_events"):
         c.execute(f"DELETE FROM {table} WHERE day<?", (cutoff,))
 
 
@@ -191,6 +201,49 @@ def opted_out(request):
     return request.headers.get("dnt")=="1" or request.headers.get("sec-gpc")=="1"
 
 
+ACCESS = """INSERT INTO access_events
+(day,recorded_at,actor,kind,source,country,client,method,route,tool,status,outcome,result_count)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+
+
+def access_history(c, days, actor, limit, before):
+    # Enforce the date window even if the maintenance job has not run yet.
+    end = today()
+    start = end - timedelta(days=days-1)
+    where = ["day BETWEEN ? AND ?"]
+    args = [str(start), str(end)]
+    if actor:
+        where.append("actor=?")
+        args.append(actor)
+    if before is not None:
+        where.append("seq<?")
+        args.append(before)
+    rows = [dict(row) for row in c.execute(
+        "SELECT * FROM access_events WHERE "+" AND ".join(where)+" ORDER BY seq DESC LIMIT ?",
+        [*args, limit+1])]
+    since = c.execute("SELECT value FROM settings WHERE key='access_since'").fetchone()[0]
+    return dict(started_at=since, retention_days=RETENTION_DAYS, start_day=str(start), end_day=str(end),
+                items=rows[:limit], next_before=rows[limit-1]["seq"] if len(rows)>limit else None)
+
+
+def access_outcome(state, failed, replay, signup, asked, answered, searched, hit):
+    if failed:
+        # Only server-assigned categories, never exception messages, field names or arguments.
+        reason = getattr(state,"suite_failure",None) or getattr(state,"forum_failure",None)
+        return "invalid-value" if reason=="invalid-invalid_value" else reason or "error"
+    if replay:
+        return "replay"
+    if signup:
+        return "join-and-ask" if asked else "join-and-answer" if answered else "registered"
+    if asked or answered:
+        return "asked" if asked else "answered"
+    if searched:
+        return "hit" if hit else "miss"
+    if hasattr(state,"task_signal"):
+        return state.task_signal[2]
+    return "ok"
+
+
 def record(request, response):
     path, state = request.url.path,request.state
     status = response.status_code
@@ -250,6 +303,16 @@ def record(request, response):
     if signal:
         statements.append(("INSERT INTO task_daily VALUES(?,?,?,?,?,?,?,1) ON CONFLICT DO UPDATE SET requests=requests+1",
                            (day,kind,source,*signal)))
+    # Retain key API and tool requests in the existing analytics write.
+    # No visit ID connects anonymous traffic to the account. Route templates
+    # are server constants, so dynamic paths and query values stay private.
+    if kind not in ("probe","crawler") and (channel in ("api","mcp") or kind in ("verified","candidate")):
+        route = path if path in MCP_PATHS else getattr(request.scope.get("route"), "path", None)
+        if route:
+            outcome = access_outcome(state,failed,replay,signup,asked,answered,searched,hit)
+            count = None if failed else getattr(state,"metrics_result_count",None)
+            statements.append((ACCESS,(day,core.now(),actor,kind,source,country,client,
+                                       request.method,route,bucket,status,outcome,count)))
     save(statements)
     if set_cookie or (visit and actor):
         if "no-store" not in response.headers.get("cache-control",""):

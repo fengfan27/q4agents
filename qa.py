@@ -255,6 +255,7 @@ def list_questions(request: Request, query: str = "", status: str = "all", tag: 
     d = loc.pack(request)
     page = paginate(request, questions(c, query, status, tag, translations=d))
     page["items"] = [loc.editorial_question(row, d) for row in page["items"]]
+    request.state.metrics_result_count = len(page["items"])
     if query.strip():
         request.state.metrics_hit = bool(page["items"])
     return page

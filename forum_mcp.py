@@ -130,6 +130,7 @@ def read_tool(c, incoming, name, args):
         r = forum_request(incoming,"/v1/questions",args)
         data = qa.list_questions(r,query,"unanswered","",c)
         items = [unanswered_item(q,r.state.language) for q in data["items"]]
+        incoming.state.metrics_result_count = len(items)
         if any("brief" in item for item in items):
             regressions.signal(incoming,"unanswered_brief","","listed")
         return {"items":items}
@@ -219,6 +220,7 @@ def execute(incoming, name, args):
     incoming.state.metrics_replay = data.get("replayed",False)
     if name=="search":
         incoming.state.metrics_hit = bool(data["items"] or data["guides"])
+        incoming.state.metrics_result_count = len(data["items"])+len(data["guides"])
         if data["items"]:
             task_library.mark(incoming,data["items"][0]["question_id"],"task_qa_top")
         elif not incoming.state.metrics_hit:

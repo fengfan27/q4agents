@@ -70,6 +70,11 @@ def admin_checks():
     require(all(r["known_calls"]+r["unknown_calls"]==r["calls"] for r in t["daily"]),"calls")
     o=json.loads(get("/admin/api/console/overview?source=real",admin=True))
     require(o["source"]=="real" and o["metrics"]["answers_on_editorial"]<=o["metrics"]["answers"],"overview")
+    log_path="/admin/api/console/access-log?days=30&limit=1"
+    get(log_path,status=401)
+    history=json.loads(get(log_path,admin=True))
+    require(history["retention_days"]==30 and history["started_at"] and len(history["items"])<=1,"access log")
+    print("Operator-only access history OK",history["started_at"],flush=True)
     print("Private counters OK",t["tasks_since"],flush=True)
 
 
