@@ -118,3 +118,99 @@ def test_observations_are_scoped_and_expire_once(tmp_path, monkeypatch):
     assert not state
     with pytest.raises(ValueError):
         ops.add(state,tmp_path,w)
+
+
+def test_append_to_existing_day_is_atomic_and_idempotent(remote, monkeypatch):
+    client,state=remote
+    day="2026-12-22"
+    extra=library.ADDITIONS[day]
+    base=tuple(slug for slug in library.BATCHES[day] if slug not in extra)
+    def post():
+        return client.post(PATH,headers=AUTH,json={"batch":day})
+    client.post("/admin/api/publish-collection",headers=AUTH,json={}).raise_for_status()
+    with monkeypatch.context() as m:
+        m.delitem(library.ADDITIONS,day)
+        m.setitem(library.BATCHES,day,base)
+        assert post().json()["questions"]==len(base)
+    old=client.get("/v1/questions/ask_"+base[0]).json()
+    state["fail_commit"]=True
+    assert post().status_code==503
+    state["fail_commit"]=False
+    assert client.get("/v1/questions/ask_"+extra[0]).status_code==404
+    added=post().json()
+    assert added["questions"]==added["answers"]==len(extra)
+    assert client.get("/v1/questions/ask_"+base[0]).json()==old
+    assert post().json()=={"published":False}
+
+
+def test_same_day_additions_share_one_unchanged_observation(tmp_path,monkeypatch):
+    day="2026-12-22"
+    today=date.fromisoformat(day)
+    state={}
+    with monkeypatch.context() as m:
+        m.setitem(library.BATCHES,day,library.BATCHES[day][:3])
+        item=ops.batch_item(day,"abc1234",day)
+        ops.add(state,tmp_path,item)
+    final=ops.batch_item(day,"def5678",day)
+    with pytest.raises(ValueError):
+        ops.register_batch(state,tmp_path,final,date(2026,12,23))
+    for _ in range(2):
+        ops.register_batch(state,tmp_path,final,today)
+    w,=state.values()
+    assert w["initial_sha"]=="abc1234" and w["sha"]=="def5678"
+    assert w["start"]=="2026-12-23" and w["end"]=="2026-12-29"
+    assert ops.batch_summary(w)["details_per_question_day"] is None
+    with pytest.raises(ValueError):
+        ops.register_batch(state,tmp_path,dict(final,sha="fffffff"),today)
+    signals=[dict(day=w["start"],subject=slug,kind="candidate",event="task_qa_api",requests=1)
+             for slug in library.BATCHES[day]]
+    ops.advance(state,tmp_path,date(2026,12,24),{w["start"]:{"task_qa_agent_reads":12}},{"task_daily":signals})
+    assert ops.batch_summary(w)["details_per_question_day"]==1
+    assert ops.batch_summary(w)["question_days"]==12
+
+
+def test_expanded_task_routing_and_near_misses(remote):
+    import regressions
+    client,_=remote
+    publish(client)
+    positive={
+        "SQL running balance when the same day appears twice":"running-total",
+        "SQLite integer division truncates to zero instead of a decimal":"integer-ratio",
+        "Excel 第 703 列的列字母是什么":"sheet-column",
+        "NETWORKDAYS 遇到节假日如何计算工作日":"workdays",
+        "Python ISO 8601 week year on December 31":"iso-week",
+        "urllib why is a literal plus lost in a path":"form-plus",
+        "Python ElementTree findall with xmlns prefix":"xml-namespace",
+        "Python stream UTF8 decoding split characters":"utf8-stream",
+        "re.findall with two groups need the whole match":"regex-groups",
+    }
+    for query,slug in positive.items():
+        assert regressions.matches(query)==[slug],query
+        args=dict(query=query,lang="en" if query.isascii() else "zh-CN",limit=1)
+        for data in (client.get("/v1/search",params=args).json(),
+                     client.get("/",params=dict(args,format="json")).json()["data"],
+                     call(client,"search",args)):
+            assert data["items"][0]["question_id"]=="ask_"+slug,query
+    for q in (
+        "SQL rolling running sum same date last 3 rows","SQL average by day",
+        "SQLite integer division exact decimal","Python integer division gives zero",
+        "Excel column letters to number","Excel zero-based column index to letter",
+        "Excel NETWORKDAYS.INTL custom weekend workdays","Excel 工作日 NETWORKDAYS 调休补班",
+        "Python ISO week year fiscal calendar", "Python fromisocalendar ISO week year",
+        "Python quote_plus URL encoding path spaces","Python unquote_plus double decode path",
+        "ElementTree findall nested XML namespace descendants","BeautifulSoup XML default namespace",
+        "Python incremental UTF-16 stream decoder","Python UTF-8 chunk encoding detection decode",
+        "Python regex findall named groups full match","ElementTree findall groups XML"):
+        assert not regressions.matches(q),q
+
+
+def test_featured_links_avoid_duplicates_and_filtered_results(remote):
+    from bs4 import BeautifulSoup
+    client,_=remote
+    publish(client)
+    for lang in ("en","zh-CN"):
+        for query in ("","?status=unanswered","?query=no-such-task-xyz"):
+            page=client.get("/"+query+("&" if query else "?")+"lang="+lang,headers={"Accept":"text/html"})
+            links=[a["href"].split("?")[0] for a in BeautifulSoup(page.text,"html.parser").select("a[href]")]
+            for slug in ("sql-exclude","json-lines","excel-id","calendar-gap"):
+                assert links.count("/questions/ask_"+slug)==int(not query)

@@ -431,3 +431,82 @@ def utc_offset(text):
     except (ValueError, OverflowError):
         return "invalid"
     return instant.isoformat().removesuffix("+00:00") + "Z"
+
+
+def running_total(rows):
+    from contextlib import closing
+    import sqlite3
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE ledger (day TEXT, id INTEGER PRIMARY KEY, amount INTEGER)")
+        db.executemany("INSERT INTO ledger VALUES (?,?,?)", rows)
+        sql = """SELECT id, SUM(amount) OVER (
+                   ORDER BY day, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                 ) FROM ledger ORDER BY day, id"""
+        return [list(row) for row in db.execute(sql)]
+
+
+def integer_ratio(pair):
+    from contextlib import closing
+    import sqlite3
+    with closing(sqlite3.connect(":memory:")) as db:
+        return db.execute("SELECT CAST(? AS REAL) / NULLIF(?, 0)", pair).fetchone()[0]
+
+
+def sheet_column(n):
+    if type(n) is not int or not 1 <= n <= 16384:
+        return None
+    label = ""
+    while n:
+        n, digit = divmod(n - 1, 26)
+        label = chr(65 + digit) + label
+    return label
+
+
+def workdays(args):
+    from datetime import date
+    start, end, holidays = args
+    a, b = date.fromisoformat(start), date.fromisoformat(end)
+    if a > b:
+        return None
+    off = {date.fromisoformat(d) for d in holidays}
+    weeks, tail = divmod((b - a).days + 1, 7)
+    count = weeks * 5 + sum((a.weekday() + i) % 7 < 5 for i in range(tail))
+    return count - sum(a <= d <= b and d.weekday() < 5 for d in off)
+
+
+def iso_week(day):
+    from datetime import date
+    year, week, _ = date.fromisoformat(day).isocalendar()
+    return f"{year:04d}-W{week:02d}"
+
+
+def form_plus(args):
+    from urllib.parse import unquote, unquote_plus
+    mode, text = args
+    if mode == "path":
+        return unquote(text, errors="strict")
+    if mode == "form":
+        return unquote_plus(text, errors="strict")
+    return None
+
+
+def xml_namespace(text):
+    from xml.etree import ElementTree as ET
+    root = ET.fromstring(text)
+    return [node.get("id") for node in root.findall("{urn:feed}item")]
+
+
+def utf8_stream(chunks):
+    import codecs
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
+    try:
+        parts = [decoder.decode(bytes(chunk)) for chunk in chunks]
+        parts.append(decoder.decode(b"", final=True))
+    except UnicodeDecodeError:
+        return None
+    return "".join(parts)
+
+
+def regex_groups(text):
+    import re
+    return [m.group(0) for m in re.finditer(r"\b(INV|PO)-([0-9]+)\b", text)]

@@ -584,17 +584,24 @@ def home(request:Request,query:str="",q:str="",status:str="all",tag:str="",c=Dep
                       RULES, "## 当前论坛", f"[{mdtext(ed['title'])}](/forum)" if ed else "[往期命题](/editions)"])
     elif welcome.include(request) and not any(k in request.query_params for k in ("q","query","tag","status","cursor")):
         lines=[lines[2],*lines[6:]]
+    # Keep starter tasks reachable as newer batches roll off the first page.
+    related=""
+    if not any(k in request.query_params for k in ("q","query","tag","status","cursor","limit")):
+        visible={row["question_id"] for row in data["items"]}
+        related=related_questions(c,None,request.state.language,visible)
     return document(request,title,INVITE,"\n\n".join(lines),{**data,"community":stats,"current_edition":ed,"guides":list(GUIDES)},
-                    schema={"@type":"WebSite","name":BRAND,"description":INVITE})
+                    related=related, schema={"@type":"WebSite","name":BRAND,"description":INVITE})
 
 
-def related_questions(c, slug, code):
+def related_questions(c, slug, code, visible=()):
     # Use shared workflows, never user-authored tags or untrusted link text.
     others = dict.fromkeys(k for keys in regressions.SUITES.values() if slug in keys
                            for k in keys if k != slug)
+    if slug is None:
+        others=("sql-exclude","json-lines","excel-id","calendar-gap")
     if not others:
         return ""
-    published = regressions.published_questions(c)
+    published = regressions.published_questions(c).difference(visible)
     links = []
     for key in others:
         qid = "ask_"+key

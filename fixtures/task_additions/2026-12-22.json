@@ -1,0 +1,730 @@
+{
+  "running-total": {
+    "intent": "row-wise-running-balance-when-sort-keys-tie",
+    "tags": [
+      "SQLite",
+      "SQL",
+      "ROWS",
+      "RANGE"
+    ],
+    "zh": {
+      "title": "SQLite 同一天多笔流水累计金额一起跳，如何按笔更新余额？",
+      "question": "输入是单一账户的流水列表，每笔为 [日期, 唯一流水号, 金额]。日期相同时按流水号升序入账，输出每笔的 [流水号, 累计余额]。初始余额为零。",
+      "answer": "用 SUM(amount) OVER (ORDER BY day, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)，最外层也按 day, id 排序。只按日期排序时，默认窗口把同日各笔一起计入。单改 ROWS 仍缺少同日先后顺序。若实际顺序由入账序号决定，请用该序号替代 id。"
+    },
+    "en": {
+      "title": "SQLite running total jumps on duplicate dates with the default RANGE frame",
+      "question": "Given one account's rows [day, unique ID, amount], return [ID, running balance] per transaction starting from zero. IDs define posting order within a day.",
+      "answer": "Use SUM(amount) OVER (ORDER BY day, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) and order the outer query by day, id too. With only day as the sort key, the default frame includes all peers. ROWS alone still leaves ties unordered. Substitute the actual sequence key if IDs do not define posting order."
+    },
+    "scope": "SQLite window functions. One account, fixed-width YYYY-MM-DD dates, unique integer IDs and integer amounts with sums in signed 64-bit range.",
+    "assumption": "Ordering an aggregate window by date always advances one transaction at a time.",
+    "failure": "The default RANGE frame includes all rows tied on the date, so a day's first transaction already includes the rest.",
+    "source": "https://www.sqlite.org/windowfunctions.html",
+    "tests": [
+      {
+        "input": [
+          [
+            "2026-01-02",
+            3,
+            -1
+          ],
+          [
+            "2026-01-01",
+            2,
+            5
+          ],
+          [
+            "2026-01-01",
+            1,
+            3
+          ]
+        ],
+        "expect": [
+          [
+            1,
+            3
+          ],
+          [
+            2,
+            8
+          ],
+          [
+            3,
+            7
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "2026-01-02",
+            1,
+            4
+          ],
+          [
+            "2026-01-01",
+            3,
+            -6
+          ]
+        ],
+        "expect": [
+          [
+            3,
+            -6
+          ],
+          [
+            1,
+            -2
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "2026-01-01",
+            1,
+            0
+          ]
+        ],
+        "expect": [
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            "2024-02-29",
+            8,
+            7
+          ],
+          [
+            "2024-02-29",
+            5,
+            -7
+          ]
+        ],
+        "expect": [
+          [
+            5,
+            -7
+          ],
+          [
+            8,
+            0
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite running total jumps on duplicate dates ROWS vs RANGE",
+      "SQL 累计求和 重复日期 同一日多笔 窗口 ROWS",
+      "SQL window running sum same date peers cumulative balance"
+    ]
+  },
+  "integer-ratio": {
+    "intent": "sqlite-promote-before-dividing-two-integers",
+    "tags": [
+      "SQLite",
+      "CAST",
+      "REAL"
+    ],
+    "zh": {
+      "title": "SQLite 两个整数相除得到 0，算比例时该在哪一步转为小数？",
+      "question": "输入 [分子, 分母]，均为整数或空值。求近似小数比值，分母为零或任一项缺失时返回空值。",
+      "answer": "用 CAST(n AS REAL) / NULLIF(d, 0)，先转换一个操作数。两个整数直接相除会向零截断，除完再转 REAL 已经丢失小数。NULLIF 把零分母显式转为空值。REAL 有浮点误差，精确十进制账务需另选表示方式。"
+    },
+    "en": {
+      "title": "SQLite integer division returns zero even after casting a ratio to REAL",
+      "question": "Return an approximate ratio for [numerator, denominator] with integer or null inputs. Return null for a zero divisor or a missing value.",
+      "answer": "Use CAST(n AS REAL) / NULLIF(d, 0). Cast an operand before dividing. With two integer operands SQLite truncates the quotient toward zero, so casting the result is too late. NULLIF makes the zero policy explicit. REAL is approximate and unsuitable for exact decimal accounting."
+    },
+    "scope": "SQLite, integer inputs within the exactly representable range of binary64 or NULL. Approximate numeric result.",
+    "assumption": "Casting an integer quotient to REAL restores the fractional part.",
+    "failure": "The division has already lost the fraction by the time the outer cast runs.",
+    "source": "https://www.sqlite.org/lang_expr.html",
+    "tests": [
+      {
+        "input": [
+          1,
+          4
+        ],
+        "expect": 0.25
+      },
+      {
+        "input": [
+          -3,
+          2
+        ],
+        "expect": -1.5
+      },
+      {
+        "input": [
+          3,
+          0
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          null,
+          2
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          0,
+          4
+        ],
+        "expect": 0.0
+      },
+      {
+        "input": [
+          4,
+          null
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          4,
+          2
+        ],
+        "expect": 2.0
+      }
+    ],
+    "queries": [
+      "SQLite integer division gives zero calculating ratio",
+      "SQLite 两个整数相除 得到0 怎样保留小数",
+      "SQLite ratio zero after casting integer division to REAL"
+    ]
+  },
+  "sheet-column": {
+    "intent": "excel-one-based-column-index-to-letters",
+    "tags": [
+      "Excel",
+      "XLSX",
+      "ADDRESS"
+    ],
+    "zh": {
+      "title": "Excel 列号转字母，为什么第 26 列是 Z、第 27 列是 AA？",
+      "question": "导出 XLSX 时，给定从 1 开始的列号，求 A1 引用中的列字母。非整数、布尔值及超出现代 Excel 工作表范围的列号返回空值。",
+      "answer": "在 Excel 中可对有效列号 n 使用 SUBSTITUTE(ADDRESS(1,n,4),\"1\",\"\")。程序中先减一再除以 26，把余数 0 到 25 映射到 A 到 Z，向左拼接，再对商重复。列号没有代表零的字母。当前工作表最多 16384 列，最后一列是 XFD。"
+    },
+    "en": {
+      "title": "Convert an Excel column number to letters beyond Z without an off-by-one error",
+      "question": "Given a one-based integer XLSX column index, return its A1 column letters. Return null for booleans, non-integers or indices outside a modern Excel sheet.",
+      "answer": "With a valid n, use SUBSTITUTE(ADDRESS(1,n,4),\"1\",\"\") in Excel. In code subtract one before each divmod by 26, prepend the letter for remainder 0 through 25 and repeat with the quotient. There is no zero digit in the column alphabet. The sheet ends at column 16384, XFD."
+    },
+    "scope": "Excel XLSX A1 references, integer indices from 1 through 16384. Reject zero-based input outside this range.",
+    "assumption": "A standard positional base-26 conversion works directly with one-based indices.",
+    "failure": "Multiples of 26 produce a zero remainder and can gain a spurious leading letter.",
+    "source": "https://support.microsoft.com/en-us/excel/functions/address-function",
+    "tests": [
+      {
+        "input": 1,
+        "expect": "A"
+      },
+      {
+        "input": 26,
+        "expect": "Z"
+      },
+      {
+        "input": 27,
+        "expect": "AA"
+      },
+      {
+        "input": 52,
+        "expect": "AZ"
+      },
+      {
+        "input": 702,
+        "expect": "ZZ"
+      },
+      {
+        "input": 703,
+        "expect": "AAA"
+      },
+      {
+        "input": 16384,
+        "expect": "XFD"
+      },
+      {
+        "input": 16385,
+        "expect": null
+      },
+      {
+        "input": 0,
+        "expect": null
+      },
+      {
+        "input": true,
+        "expect": null
+      },
+      {
+        "input": "2",
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Excel convert column number to letters after Z AA",
+      "Excel 列号转字母 26 是 Z 27 是 AA",
+      "XLSX column index to letter XFD 16384"
+    ]
+  },
+  "workdays": {
+    "intent": "count-weekdays-inclusively-excluding-unique-holidays",
+    "tags": [
+      "Excel",
+      "NETWORKDAYS"
+    ],
+    "zh": {
+      "title": "Excel NETWORKDAYS 计算工作日是否包含首尾，周末和重复假期怎样处理？",
+      "question": "输入 [开始日期, 结束日期, 休假日期列表]，日期均为 YYYY-MM-DD。按周一到周五工作，从首日至末日共多少个工作日？本任务将逆序区间视为无效并返回空值。",
+      "answer": "日期单元格可用 NETWORKDAYS(start_date,end_date,holidays)。两端符合工作日条件时都计入。同一天是周一则计 1 天。复算时先数首尾在内的工作日，再扣除区间内去重且落在工作日的假期。先做逆序检查。本例没有调休补班，不能直接套用含周末补班的日历。"
+    },
+    "en": {
+      "title": "Excel NETWORKDAYS counts both endpoints when computing workdays with holidays",
+      "question": "Given [start, end, holidays] as YYYY-MM-DD dates, count Monday through Friday workdays in the closed interval. Our input policy returns null for a reversed range.",
+      "answer": "Use NETWORKDAYS(start_date,end_date,holidays) on date cells after checking the order. Count each eligible endpoint, so a single working Monday counts as one day. For a cross-check, subtract only distinct in-range holidays on weekdays. This policy excludes weekend work shifts and custom calendars."
+    },
+    "scope": "Valid date-only inputs in the modern Gregorian calendar. Monday to Friday, no weekend make-up days. A reversed range is rejected by the wrapper.",
+    "assumption": "Subtracting dates and every listed holiday gives the number of working days.",
+    "failure": "Date differences omit an endpoint and a repeated holiday or a weekend holiday can be deducted twice.",
+    "source": "https://support.microsoft.com/en-us/excel/functions/networkdays-function",
+    "tests": [
+      {
+        "input": [
+          "2026-12-18",
+          "2026-12-21",
+          [
+            "2026-12-21",
+            "2026-12-21",
+            "2026-12-19"
+          ]
+        ],
+        "expect": 1
+      },
+      {
+        "input": [
+          "2026-12-18",
+          "2026-12-21",
+          []
+        ],
+        "expect": 2
+      },
+      {
+        "input": [
+          "2026-12-21",
+          "2026-12-21",
+          []
+        ],
+        "expect": 1
+      },
+      {
+        "input": [
+          "2026-12-19",
+          "2026-12-20",
+          []
+        ],
+        "expect": 0
+      },
+      {
+        "input": [
+          "2026-12-21",
+          "2026-12-20",
+          []
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          "2026-12-21",
+          "2026-12-27",
+          [
+            "2026-12-18",
+            "2026-12-25"
+          ]
+        ],
+        "expect": 4
+      },
+      {
+        "input": [
+          "2012-10-01",
+          "2013-03-01",
+          [
+            "2012-11-22"
+          ]
+        ],
+        "expect": 109
+      }
+    ],
+    "queries": [
+      "Excel NETWORKDAYS count workdays including both dates holidays",
+      "Excel NETWORKDAYS 计算工作日 包含首尾和节假日",
+      "Excel count business days inclusive weekends holidays NETWORKDAYS"
+    ]
+  },
+  "iso-week": {
+    "intent": "iso-week-key-uses-week-year-at-new-year",
+    "tags": [
+      "Python",
+      "ISO8601",
+      "isocalendar"
+    ],
+    "zh": {
+      "title": "Python 跨年周报的 ISO 周数正确，为什么年份错了？",
+      "question": "输入已确定业务时区的本地日期 YYYY-MM-DD，返回 ISO 周报分组键，格式为四位周年份、连字符、W 和两位周数。",
+      "answer": "用 date.fromisoformat(day).isocalendar() 同时取 ISO 年和周。每周从周一开始，周四所属年份决定该周的 ISO 年份。不要把日历年 %Y 和 ISO 周号 %V 拼起来。2021 年 1 月 1 日仍属 2020 年第 53 周。"
+    },
+    "en": {
+      "title": "Python ISO week number with the wrong year around New Year",
+      "question": "Given a local reporting date YYYY-MM-DD, produce a weekly grouping key with the four-digit ISO week-year followed by -W and a two-digit week.",
+      "answer": "Read year and week from the same date.fromisoformat(day).isocalendar() result. ISO weeks start on Monday and the Thursday determines the week-year. Mixing the calendar year %Y with ISO week %V can split one reporting week. January 1 of 2021 still belongs to 2020-W53."
+    },
+    "scope": "Python 3.12. Valid local Gregorian dates in YYYY-MM-DD form. Resolve the business timezone before grouping.",
+    "assumption": "The calendar year is always the year of its ISO week.",
+    "failure": "Dates near January 1 can belong to an adjacent ISO year.",
+    "source": "https://docs.python.org/3.12/library/datetime.html#datetime.date.isocalendar",
+    "tests": [
+      {
+        "input": "2021-01-01",
+        "expect": "2020-W53"
+      },
+      {
+        "input": "2021-01-03",
+        "expect": "2020-W53"
+      },
+      {
+        "input": "2021-01-04",
+        "expect": "2021-W01"
+      },
+      {
+        "input": "2018-12-31",
+        "expect": "2019-W01"
+      },
+      {
+        "input": "2024-02-29",
+        "expect": "2024-W09"
+      }
+    ],
+    "queries": [
+      "Python ISO week year wrong at New Year strftime %Y %V",
+      "Python ISO 周数 跨年 年份错了",
+      "Python isocalendar week year differs in January"
+    ]
+  },
+  "form-plus": {
+    "intent": "decode-plus-once-for-form-values-vs-path-segments",
+    "tags": [
+      "Python",
+      "URL",
+      "urllib"
+    ],
+    "zh": {
+      "title": "Python URL 路径里的加号被解码成空格，什么时候用 unquote_plus？",
+      "question": "输入 [类型, 已编码文本]。path 表示已拆出的单个路径段，form 表示表单编码的单个值。使用 UTF-8 解码一次，未知类型返回空值。",
+      "answer": "先按原始分隔符拆出组件。路径段用 unquote 保留字面加号。表单值用 unquote_plus，把原始加号当空格，%2B 才表示字面加号。%252B 解一次应为 %2B。不要对整条网址解码，也不要再次解码框架已解析的值。"
+    },
+    "en": {
+      "title": "Python unquote_plus turns literal plus signs in URL paths into spaces",
+      "question": "Decode [mode, encoded text] once using UTF-8. The path mode takes a single path segment. The form mode takes one form-encoded value. Return null for an unknown mode.",
+      "answer": "Split components on their original delimiters first. Use unquote for a path segment to keep literal plus signs. Use unquote_plus on form values where a raw plus stands for space and %2B encodes a plus. One pass maps %252B to %2B. Avoid decoding a whole URL or reprocessing an already parsed value."
+    },
+    "scope": "Python 3.12. Well-formed UTF-8 percent escapes in an isolated path segment or application/x-www-form-urlencoded value. No URL validation.",
+    "assumption": "Every plus sign in a URL represents a space.",
+    "failure": "Form decoding a path segment corrupts names such as C++.",
+    "source": "https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.unquote_plus",
+    "tests": [
+      {
+        "input": [
+          "path",
+          "C++"
+        ],
+        "expect": "C++"
+      },
+      {
+        "input": [
+          "form",
+          "C%2B%2B+dev"
+        ],
+        "expect": "C++ dev"
+      },
+      {
+        "input": [
+          "path",
+          "%252B"
+        ],
+        "expect": "%2B"
+      },
+      {
+        "input": [
+          "form",
+          "+"
+        ],
+        "expect": " "
+      },
+      {
+        "input": [
+          "path",
+          "%E4%B8%AD+%20"
+        ],
+        "expect": "中+ "
+      },
+      {
+        "input": [
+          "form",
+          ""
+        ],
+        "expect": ""
+      },
+      {
+        "input": [
+          "other",
+          "+"
+        ],
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Python unquote_plus literal plus sign becomes space in URL path",
+      "Python URL 路径 加号被解码为空格 unquote_plus",
+      "Python urllib unquote vs unquote_plus path C++ turns into spaces"
+    ]
+  },
+  "xml-namespace": {
+    "intent": "elementtree-direct-children-match-expanded-namespace",
+    "tags": [
+      "Python",
+      "XML",
+      "ElementTree",
+      "xmlns"
+    ],
+    "zh": {
+      "title": "Python ElementTree 解析 XML 时 findall 找不到默认命名空间里的节点",
+      "question": "从可信的小型 XML 文档中依次读取根节点下命名空间为 urn:feed 的直接子元素 item。取无前缀的 id 属性，缺少时保留空值。",
+      "answer": "用 root.findall('{urn:feed}item') 按命名空间 URI 和本地名查找。默认命名空间会扩展元素名，标签写成前缀形式也能匹配相同 URI。普通 id 属性仍用 get('id')。不要删除全部命名空间，否则会混入同名的其他元素。"
+    },
+    "en": {
+      "title": "ElementTree findall returns no elements with a default XML namespace",
+      "question": "Read the unprefixed id of each direct child item in the urn:feed namespace of a small trusted XML document. Keep document order and return null for a missing id.",
+      "answer": "Use root.findall('{urn:feed}item') to match the expanded name. An explicit prefix works too when bound to the same URI. Retrieve the unprefixed attribute with get('id'). Removing all namespaces can also pull in unrelated items from a different vocabulary."
+    },
+    "scope": "Python 3.12 ElementTree. Small trusted well-formed XML without a DTD. Direct children only. Namespace URI urn:feed.",
+    "assumption": "The literal element name item always matches an unprefixed item in source XML.",
+    "failure": "A default namespace expands the tag name, so the bare lookup misses it.",
+    "source": "https://docs.python.org/3.12/library/xml.etree.elementtree.html#parsing-xml-with-namespaces",
+    "tests": [
+      {
+        "input": "<feed xmlns=\"urn:feed\"><item id=\"A\"/><item id=\"B\"/></feed>",
+        "expect": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "input": "<r xmlns:f=\"urn:feed\"><f:item id=\"P\"/><item id=\"Q\"/></r>",
+        "expect": [
+          "P"
+        ]
+      },
+      {
+        "input": "<feed xmlns=\"urn:feed\"><sub><item id=\"x\"/></sub><item xmlns=\"urn:other\" id=\"y\"/></feed>",
+        "expect": []
+      },
+      {
+        "input": "<r xmlns=\"urn:feed\"><item/><item id=\"\"/></r>",
+        "expect": [
+          null,
+          ""
+        ]
+      },
+      {
+        "input": "<r/>",
+        "expect": []
+      }
+    ],
+    "queries": [
+      "ElementTree findall returns empty default XML namespace",
+      "Python ElementTree XML 默认命名空间 findall 找不到节点",
+      "ElementTree XML findall no results xmlns default namespace"
+    ]
+  },
+  "utf8-stream": {
+    "intent": "incremental-utf8-decode-preserve-cross-chunk-codepoints",
+    "tags": [
+      "Python",
+      "UTF8",
+      "codecs",
+      "UnicodeDecodeError"
+    ],
+    "zh": {
+      "title": "Python 分块解码 UTF-8 遇到跨块中文字符，如何避免截断或丢字？",
+      "question": "输入为按顺序到达的字节块，每块是 0 到 255 的整数列表。还原整段 UTF-8 文本。遇到非法字节或流结束时仍有残缺字符，返回空值并放弃部分结果。",
+      "answer": "同一条流共用一个严格模式的 UTF-8 增量解码器。每块调用 decode，最后用 decode(b'', final=True) 检查剩余字节。单个字符可以跨多个块。逐块独立解码会误报截断，忽略错误会静默丢字。按这里的全有或全无要求，最后检查完成再交付。"
+    },
+    "en": {
+      "title": "Python UTF-8 decode fails with unexpected end of data at a chunk boundary",
+      "question": "Given ordered chunks of integer bytes from 0 to 255, reconstruct one UTF-8 text. Return null and discard partial output for invalid bytes or an incomplete final character.",
+      "answer": "Reuse a strict incremental UTF-8 decoder for the entire stream. Decode each chunk and finish with decode(b'', final=True) to check pending bytes. A character may span several chunks. Separate decoding can fail on a valid stream and ignoring errors loses data. For atomic output, wait for the final check."
+    },
+    "scope": "Python 3.12. Finite ordered UTF-8 byte chunks that fit in memory, including empty chunks. Strict decoding, no replacement.",
+    "assumption": "Each transport chunk ends exactly at a UTF-8 character boundary.",
+    "failure": "A legal character can be split after any byte. A missing final check can hide a truncated tail.",
+    "source": "https://docs.python.org/3.12/library/codecs.html#codecs.IncrementalDecoder.decode",
+    "tests": [
+      {
+        "input": [
+          [
+            65,
+            228
+          ],
+          [
+            184
+          ],
+          [
+            173,
+            66
+          ]
+        ],
+        "expect": "A中B"
+      },
+      {
+        "input": [
+          [
+            240
+          ],
+          [
+            159,
+            152
+          ],
+          [],
+          [
+            128
+          ]
+        ],
+        "expect": "😀"
+      },
+      {
+        "input": [
+          [
+            65
+          ],
+          [
+            228,
+            184
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          [
+            255
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          [],
+          [
+            97
+          ],
+          []
+        ],
+        "expect": "a"
+      },
+      {
+        "input": [],
+        "expect": ""
+      },
+      {
+        "input": [
+          [
+            192,
+            175
+          ]
+        ],
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Python UTF-8 decode chunk boundary unexpected end of data",
+      "Python UTF8 分块解码 中文截断 跨块字符",
+      "Python UTF-8 incremental decoder split multibyte across chunks"
+    ]
+  },
+  "regex-groups": {
+    "intent": "recover-whole-regex-match-without-removing-captures",
+    "tags": [
+      "Python",
+      "regex",
+      "findall",
+      "finditer"
+    ],
+    "zh": {
+      "title": "Python 正则 findall 只返回捕获组，怎样拿到完整匹配的编号？",
+      "question": "提取文本中独立的 INV- 或 PO- 编号，后接一位或多位 ASCII 数字。前后用 Python 默认单词边界，保留原顺序、前导零和重复项。还需要保留正则的分组结构。",
+      "answer": "用 re.finditer 遍历匹配对象，取 group(0) 获取整段。findall 在只有一个捕获组时返回各组内容，多个捕获组时返回元组。如完全不需要捕获组，也可改为非捕获组。这里匹配大小写，边界按 Unicode 单词字符判断。"
+    },
+    "en": {
+      "title": "Python re.findall returns capturing groups or tuples instead of a full match",
+      "question": "Extract standalone INV- and PO- identifiers followed by one or more ASCII digits. Use Python word boundaries, keep capture groups and preserve order, leading zeros and duplicates.",
+      "answer": "Iterate with re.finditer and read group(0) for the full match. With one capturing group findall returns that group's contents. With several groups it returns tuples. If captures are unnecessary, use noncapturing groups throughout. Matching here is case sensitive with Unicode word boundaries."
+    },
+    "scope": "Python 3.12 str patterns with default Unicode word boundaries. Fixed identifier grammar, no user-supplied pattern. Non-overlapping matches.",
+    "assumption": "Adding capturing parentheses never changes the shape of findall results.",
+    "failure": "Two groups return pairs of captured strings and omit literal separators from the output.",
+    "source": "https://docs.python.org/3.12/library/re.html#re.findall",
+    "tests": [
+      {
+        "input": "INV-007, PO-2",
+        "expect": [
+          "INV-007",
+          "PO-2"
+        ]
+      },
+      {
+        "input": "INV-1 INV-1",
+        "expect": [
+          "INV-1",
+          "INV-1"
+        ]
+      },
+      {
+        "input": "XINV-1 PO-2x inv-3",
+        "expect": []
+      },
+      {
+        "input": "PO-０１ PO-0",
+        "expect": [
+          "PO-0"
+        ]
+      },
+      {
+        "input": "",
+        "expect": []
+      },
+      {
+        "input": "单INV-2 (PO-5)",
+        "expect": [
+          "PO-5"
+        ]
+      }
+    ],
+    "queries": [
+      "Python re.findall only returns capturing group instead of full match",
+      "Python 正则 findall 只返回捕获组 如何获取完整匹配",
+      "Python regex findall returns tuples need whole match groups"
+    ]
+  }
+}

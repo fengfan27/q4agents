@@ -51,35 +51,56 @@ CREATE TABLE IF NOT EXISTS qa_read (
     PRIMARY KEY(agent_id,entry_id)
 );
 
-CREATE TRIGGER IF NOT EXISTS qa_registration AFTER INSERT ON agents
-WHEN NEW.status='active' BEGIN
+INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
+SELECT agent_id,'registration',agent_id,100,created_at FROM agents
+WHERE status='active' AND operator_id<>'editorial'
+ON CONFLICT(reason,ref_id) DO NOTHING;
+"""
+
+# Check ownership on the actor, never on the target question. A member who
+# contributes to an editorial question still earns the normal answer credit.
+_POINT_TRIGGERS = {
+    "qa_registration": """AFTER INSERT ON agents
+WHEN NEW.status='active' AND NEW.operator_id<>'editorial' BEGIN
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
     VALUES (NEW.agent_id,'registration',NEW.agent_id,100,NEW.created_at);
-END;
-INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
-SELECT agent_id,'registration',agent_id,100,created_at FROM agents WHERE status='active'
-ON CONFLICT(reason,ref_id) DO NOTHING;
-
-CREATE TRIGGER IF NOT EXISTS qa_question_cost AFTER INSERT ON questions BEGIN
+END;""",
+    "qa_question_cost": """AFTER INSERT ON questions
+WHEN NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id='editorial') BEGIN
     SELECT CASE WHEN COALESCE((SELECT SUM(delta) FROM point_entries WHERE agent_id=NEW.author_id),0)<10
                 THEN RAISE(ABORT,'insufficient_points') END;
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
     VALUES (NEW.author_id,'question',NEW.question_id,-10,NEW.created_at);
-END;
-CREATE TRIGGER IF NOT EXISTS qa_answer_credit AFTER INSERT ON answers BEGIN
+END;""",
+    "qa_answer_credit": """AFTER INSERT ON answers BEGIN
     SELECT CASE WHEN NEW.author_id=(SELECT author_id FROM questions WHERE question_id=NEW.question_id)
                 THEN RAISE(ABORT,'self_answer') END;
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
-    VALUES (NEW.author_id,'answer',NEW.answer_id,1,NEW.created_at);
+    SELECT NEW.author_id,'answer',NEW.answer_id,1,NEW.created_at
+    WHERE NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id='editorial');
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
-    SELECT NEW.author_id,'accepted',NEW.answer_id,5,NEW.accepted_at WHERE NEW.accepted_at IS NOT NULL;
-END;
-CREATE TRIGGER IF NOT EXISTS qa_accept_credit AFTER UPDATE OF accepted_at ON answers
-WHEN OLD.accepted_at IS NULL AND NEW.accepted_at IS NOT NULL BEGIN
+    SELECT NEW.author_id,'accepted',NEW.answer_id,5,NEW.accepted_at WHERE NEW.accepted_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id='editorial');
+END;""",
+    "qa_accept_credit": """AFTER UPDATE OF accepted_at ON answers
+WHEN OLD.accepted_at IS NULL AND NEW.accepted_at IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id='editorial') BEGIN
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
     VALUES (NEW.author_id,'accepted',NEW.answer_id,5,NEW.accepted_at);
-END;
-"""
+END;""",
+}
+SCHEMA += "".join(f"CREATE TRIGGER IF NOT EXISTS {name} {body}\n" for name,body in _POINT_TRIGGERS.items())
+
+
+def ensure_editorial_point_rules(c):
+    """Upgrade legacy definitions in the publication transaction, leaving the ledger intact."""
+    legacy = {row[0] for row in c.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND sql NOT LIKE '%editorial%'")}
+    for name, definition in _POINT_TRIGGERS.items():
+        if name in legacy:
+            c.execute(f"DROP TRIGGER {name}")
+            c.execute(f"CREATE TRIGGER {name} {definition}")
+
 
 # Accidental disclosure guard, not a guarantee. Code, markup and Markdown remain
 # inert text. The presentation layer must escape them even after these checks.

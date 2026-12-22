@@ -38,7 +38,7 @@ def no_duplicates(pairs):
     return data
 
 
-def load_batches(root):
+def load_batches(root, *, additions=None):
     tasks = {}
     batches = {}
     titles, intents, vectors_seen = set(), set(), set()
@@ -47,8 +47,14 @@ def load_batches(root):
         reserved.update(json.loads(file.read_text()))
     files = [(FIRST,root/"task_questions.json")]
     files.extend((path.stem,path) for path in sorted((root/"task_batches").glob("*.json")))
+    # A same-day supplement has its own immutable publication marker. Keep
+    # both manifests in one dated cohort for discovery, checks and monitoring.
+    extras = root/"task_additions"
+    files.extend((path.stem,path) for path in sorted(extras.glob("*.json")))
     for batch, path in files:
-        if date.fromisoformat(batch).isoformat()!=batch or batch<FIRST or batch in batches:
+        extra = path.parent == extras
+        if (date.fromisoformat(batch).isoformat()!=batch or batch<FIRST
+                or extra != (batch in batches) or (extra and batch==FIRST)):
             raise ValueError(f"Invalid or duplicate task batch {batch}")
         records = json.loads(path.read_text(),object_pairs_hook=no_duplicates)
         if not isinstance(records,dict) or not records:
@@ -67,7 +73,9 @@ def load_batches(root):
             intents.add(intent)
             vectors_seen.add(signature)
             titles.update(headings)
-        batches[batch] = tuple(records)
+        if extra and additions is not None:
+            additions[batch] = tuple(records)
+        batches[batch] = batches.get(batch,()) + tuple(records)
     return tasks, batches
 
 
@@ -84,7 +92,8 @@ def check_daily(slug,row):
         raise ValueError(f"Missing verification or discovery data for {slug}")
 
 
-TASKS, BATCHES = load_batches(ROOT)
+ADDITIONS = {}
+TASKS, BATCHES = load_batches(ROOT, additions=ADDITIONS)
 IDS = {"ask_"+slug:slug for slug in TASKS}
 
 

@@ -58,6 +58,17 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "running-total": (r"\bsql(?:ite)?\b|窗口函数", r"running (?:sum|total|balance)|cumulative|累计|累加",
+                      r"duplicate dates?|same (?:date|day)|peers?|ties|tied|rows vs range|重复日期|同一?日|同一天"),
+    "integer-ratio": (r"\bsqlite\b", r"integer|整数", r"division|divid|相除|除法", r"\bzero\b|\b0\b|ratio|real\b|decimal|小数|比例|截断"),
+    "sheet-column": (r"\b(?:excel|xlsx)\b", r"column (?:number|index)|列号|第\s*\d+\s*列", r"letters?|字母|\bxfd\b"),
+    "workdays": (r"\bnetworkdays\b",r"workdays?|business days?|inclusive|holidays?|工作日|首尾|节假日"),
+    "iso-week": (r"\bpython\b", r"\biso(?:[ -]?8601)?\b|isocalendar|%v", r"week|周数|周报|周号|跨年", r"year|january|december|年|%y"),
+    "form-plus": (r"\bpython\b|urllib", r"unquote_plus|plus sign|literal plus|加号",r"path|unquote\b|space|空格|路径"),
+    "xml-namespace": (r"\belementtree\b",r"findall|find\(|找不到",r"xmlns|namespace|命名空间"),
+    "utf8-stream": (r"\bpython\b|codecs", r"\butf[ -]?8\b", r"chunk|incremental|stream|跨块|分块|增量|流式",
+                    r"decode|decoding|split|multibyte|unexpected end|解码|截断"),
+    "regex-groups": (r"\bpython\b|\bre\.findall\b",r"\bfindall\b",r"captur|group|tuple|捕获|分组|元组",r"(?:full|whole) match|only returns?|只返回|完整匹配"),
     "left-filter": (r"\bleft (?:outer )?join\b|左(?:外)?连接", r"\bwhere\b|predicate|filter|条件|过滤",
                     r"drop|los[et]|disappear|missing|unmatched|no match|inner join|keep all|消失|丢失|保留|内连接"),
     "natural-sort": (r"\bpython\b", r"file ?names?|文件名", r"sort|order|排序", r"number|natural|numeric|digit|数字|自然"),
@@ -114,6 +125,15 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "running-total": r"\b(?:moving|rolling|sliding|distinct|last \d+)\b|滑动|滚动|最近\d+",
+    "integer-ratio": r"\b(?:modulo|remainder|exact|floor|round)\b|取余|精确|四舍五入",
+    "sheet-column": r"letters? (?:back )?to (?:a )?(?:column )?(?:index|number)|字母转列号|zero[ -]based|从零开始",
+    "workdays": r"networkdays[.]intl|custom weekend|weekend shifts?|自定义周末|调休|补班|逆序",
+    "iso-week": r"\b(?:fiscal|sunday|fromisocalendar)\b|财年|周日开始|反推",
+    "form-plus": r"\b(?:urlencode|quote_plus|base64|double decode)\b|二次解码|表单编码输出",
+    "xml-namespace": r"strip namespace|ignore namespace|nested|descendants?|忽略命名空间|嵌套|全部后代",
+    "utf8-stream": r"\b(?:utf[ -]?16|latin[ -]?1|gbk|encode|encoding detection)\b|转码|检测编码",
+    "regex-groups": r"\b(?:overlap\w*|lookahead|named groups?|nested)\b|重叠|前瞻|命名组|嵌套",
     "natural-sort": r"\b(?:versions?|decimals?|signed|modification|mtime|by size|sql)\b|版本|小数|修改时间|文件大小",
     "utc-offset": r"\b(?:epoch|unix|milliseconds?|dst|zoneinfo)\b|夏令时|毫秒|时区数据库",
     "left-filter": r"\b(?:pandas|polars)\b",
@@ -130,9 +150,22 @@ _CONFLICTS = {
 }
 
 
+# Indexing full code examples adds generic matches for "year", "count",
+# "rows" and "NULL". For specific searches require the actual operation.
+_TOPIC = {
+    "running-total": r"running (?:sum|total|balance)|cumulative|累计|累加|\bover\s*\(|窗口函数|\b(?:range|peers?)\b",
+    "integer-ratio": r"division|divid|ratio\b|相除|除法|比例|截断|分母",
+    "workdays": r"networkdays|work(?:ing)? days?|workdays?|business days?|holidays?|工作日|节假日",
+    "iso-week": r"week|isocalendar|%v|周数|周报|周号|跨年",
+    "sheet-column": r"column|列号|列字母|\bxfd\b|第\s*\d+\s*列",
+}
+
+
 def incompatible_cases(query):
     q = unicodedata.normalize("NFKC", query).strip().lower()
     excluded = {slug for slug,pattern in _CONFLICTS.items() if re.search(pattern,q,re.ASCII)}
+    if len(q.split())>1 or re.search(r"[一-鿿]",q):
+        excluded.update(slug for slug,pattern in _TOPIC.items() if not re.search(pattern,q,re.ASCII))
     if not re.search(r"\bleft (?:outer )?join\b|左(?:外)?连接",q,re.ASCII):
         excluded.add("left-filter")
     else:

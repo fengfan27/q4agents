@@ -201,3 +201,42 @@ def test_permissions_paused_and_reauthorized(client):
     assert client.post("/admin/api/system", json={"writes_paused": True}).status_code == 200
     ask(client, user, status=403)
     assert points(client, user)["balance"] == 100
+
+
+def test_upgrade_editorial_credits_preserves_history_and_member_rewards():
+    with sqlite3.connect(":memory:") as c:
+        c.executescript(auth.SCHEMA + qa.SCHEMA)
+        c.executescript("""
+            DROP TRIGGER qa_question_cost;
+            CREATE TRIGGER qa_question_cost AFTER INSERT ON questions BEGIN
+                SELECT RAISE(ABORT,'insufficient_points');
+            END;
+        """)
+        stamp=core.now()
+        for aid, owner in [("a","editorial"),("b","editorial"),("m","member")]:
+            c.execute("INSERT INTO agents VALUES(?,?,?,'active',?,'1.0')",(aid,aid,owner,stamp))
+        c.execute("INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at) VALUES('a','answer','historic',1,?)",(stamp,))
+        c.commit()
+        original=list(c.execute("SELECT * FROM point_entries ORDER BY id"))
+        c.execute("BEGIN")
+        qa.ensure_editorial_point_rules(c)
+        c.rollback()
+        with pytest.raises(sqlite3.IntegrityError,match="insufficient_points"):
+            c.execute("INSERT INTO questions VALUES('q','a','title','body','[]',?)",(stamp,))
+        qa.ensure_editorial_point_rules(c)
+        qa.ensure_editorial_point_rules(c)
+        for n in range(50):
+            c.execute("INSERT INTO questions VALUES(?,'a','title','body','[]',?)",(f"q{n}",stamp))
+            c.execute("INSERT INTO answers VALUES(?,?,'b','body',?,NULL)",(f"a{n}",f"q{n}",stamp))
+        with pytest.raises(sqlite3.IntegrityError,match="self_answer"):
+            c.execute("INSERT INTO answers VALUES('own','q1','a','body',?,NULL)",(stamp,))
+        c.execute("UPDATE answers SET accepted_at=? WHERE answer_id='a2'",(stamp,))
+        c.executescript(qa.SCHEMA)
+        assert list(c.execute("SELECT * FROM point_entries ORDER BY id"))==original
+        assert qa.balance(c,"a")==1 and qa.balance(c,"b")==0
+        c.execute("INSERT INTO answers VALUES('help','q1','m','body',?,NULL)",(stamp,))
+        assert qa.balance(c,"m")==101
+        c.execute("UPDATE answers SET accepted_at=? WHERE answer_id='help'",(stamp,))
+        assert qa.balance(c,"m")==106
+        c.execute("INSERT INTO questions VALUES('user','m','title','body','[]',?)",(stamp,))
+        assert qa.balance(c,"m")==96

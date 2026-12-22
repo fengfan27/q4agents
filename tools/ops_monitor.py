@@ -168,7 +168,12 @@ def batch_summary(w):
         if key.startswith("topic/"):
             _,slug,metric=key.split("/")
             topics.setdefault(slug,{})[metric]=n
-    return dict(batch=w["batch"],days=len(w["observed"]),totals={k:n for k,n in total.items()
+    from task_library import BATCHES
+    questions=len(BATCHES[w["batch"]])
+    exposure=questions*len(w["observed"])
+    return dict(batch=w["batch"],days=len(w["observed"]),questions=questions,question_days=exposure,
+                details_per_question_day=total["details"]/exposure if exposure else None,
+                totals={k:n for k,n in total.items()
                 if not k.startswith("topic/")},topics=topics)
 
 
@@ -178,6 +183,7 @@ def batch_conclusion(w):
     data=batch_summary(w)
     t=batch_totals(w)
     lines=["## 本批次的发现与取用",
+           f"{data['questions']} 题，合计 {data['question_days']} 个题日，每题每日平均详情请求 {data['details_per_question_day']:.4f} 次。",
            f"疑似 Agent 和已验证账号的首条检索展示 {t['top']} 次，详情 {t['details']} 次，"
            f"测试数据 {t['samples']} 次，解法摘要 {t['solutions']} 次。不同请求不拼成转化率。",
            f"详情按身份分为疑似 {t['candidate']} 次，已验证 {t['verified']} 次。"
@@ -205,7 +211,7 @@ def add(state, folder, item):
     start=date.fromisoformat(item["deployed"])+DAY
     entry=dict(item,start=str(start),end=str(start+(item["days"]-1)*DAY),observed={},exposures={})
     if ident in state:
-        existing = {k:v for k,v in state[ident].items() if k!="evidence"}
+        existing = {k:v for k,v in state[ident].items() if k not in ("evidence","initial_sha")}
         if dict(existing,observed={},exposures={})!=entry:
             raise ValueError("同编号已有观察任务，不能重置截止日")
         return
@@ -214,6 +220,24 @@ def add(state, folder, item):
     if len(state)>=LIMIT:
         raise ValueError("观察位已满。先处理到期、已回滚或已合并的观察项并撰写结论")
     state[ident]=entry
+
+
+def register_batch(state, folder, item, today):
+    """Fold a reviewed supplement into its launch day without resetting the watch."""
+    from task_library import ADDITIONS, BATCHES
+    old=state.get(item["id"])
+    batch=item["batch"]
+    if old and batch in ADDITIONS and "initial_sha" not in old and old["sha"]!=item["sha"]:
+        count=len(BATCHES[batch])-len(ADDITIONS[batch])
+        expected=batch_item(batch,old["sha"],str(today))
+        expected["title"]=f"任务型问答 {batch} · {count} 题"
+        if (batch==str(today)==item["deployed"] and old["start"]>str(today)
+                and not old["observed"] and not old.get("evidence")
+                and all(old.get(k)==v for k,v in expected.items())
+                and re.fullmatch(r"[a-f0-9]{7,40}",item["sha"])):
+            old.update(initial_sha=old["sha"],sha=item["sha"],title=item["title"])
+            return
+    add(state,folder,item)
 
 
 def close(state,folder,ident,today,reason=None):
@@ -249,6 +273,8 @@ def close(state,folder,ident,today,reason=None):
     for i in range(w["days"]):
         day=str(date.fromisoformat(w["start"])+i*DAY)
         lines.append(f"- {day} · "+str(values.get(day,"未覆盖")))
+    if "initial_sha" in w:
+        lines.append("同日扩量前的首发版本 "+w["initial_sha"])
     if "batch" in w:
         lines.extend(batch_conclusion(w))
     write(path,"\n\n".join(lines)+"\n")
@@ -314,11 +340,13 @@ def main():
             a=batch_item(**a)
             if any(w.get("batch")==a["batch"] and i!=a["id"] for i,w in state.items()):
                 parser.error("该日期的批次已经登记")
-            cmd="add"
-        if cmd=="add":
+        if cmd in ("add","batch"):
             if date.fromisoformat(a["deployed"])>today:
                 parser.error("部署日不得晚于今天")
-            add(state,ROOT,a)
+            if cmd=="batch":
+                register_batch(state,ROOT,a,today)
+            else:
+                add(state,ROOT,a)
         elif cmd=="close":
             out["closed"]=[close(state,ROOT,a["id"],today,a["reason"])]
         elif cmd=="daily":

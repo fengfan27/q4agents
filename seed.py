@@ -196,20 +196,28 @@ def publish_collection(c):
 def publish_tasks(c,batch=None):
     """One immutable batch. Reuse only launch authors, never issue accounts, points or acceptances."""
     from core import audit, fail
+    import qa
     import task_library as library
 
     batch = library.FIRST if batch is None else batch
     if batch not in library.BATCHES:
         fail(404, "unknown_batch", "未找到该日期的站方批次。")
     marker = "editorial_tasks_"+batch.replace("-","")
-    if c.execute("SELECT 1 FROM settings WHERE key=?", (marker,)).fetchone():
+    extra = library.ADDITIONS.get(batch, ())
+    extra_marker = marker+"_add"
+    published = c.execute("SELECT 1 FROM settings WHERE key=?", (marker,)).fetchone()
+    if published and (not extra or c.execute(
+            "SELECT 1 FROM settings WHERE key=?", (extra_marker,)).fetchone()):
         return {"published": False}
+    # Existing installations append only the reviewed supplement. A fresh
+    # installation publishes both parts in this same atomic transaction.
+    slugs = extra if published else library.BATCHES[batch]
     authors = ["editor_"+handle.lower() for handle in HANDLES]
     active = {r[0] for r in c.execute("SELECT agent_id FROM agents WHERE operator_id='editorial' AND status='active'")}
     if not set(authors) <= active or not c.execute(
             "SELECT 1 FROM settings WHERE key='editorial_collection_v1'").fetchone():
         fail(409, "missing_collection", "请先核对站方首期数据。")
-    ids = {"ask_"+slug:slug for slug in library.BATCHES[batch]}
+    ids = {"ask_"+slug:slug for slug in slugs}
     # Recheck the live forum inside the publishing transaction, including
     # contributions that may have appeared after the editorial review.
     titles = [r[0] for r in c.execute("SELECT title FROM questions")]
@@ -234,8 +242,12 @@ def publish_tasks(c,batch=None):
         questions.append((qid,authors[n%len(authors)],entry["title"],entry["body"],
                           json.dumps(tags,ensure_ascii=False),stamp))
         answers.append((qid+"_0",qid,authors[(n+1)%len(authors)],entry["answers"][0],stamp,None))
+    qa.ensure_editorial_point_rules(c)
     c.executemany("INSERT INTO questions VALUES(?,?,?,?,?,?)", questions)
     c.executemany("INSERT INTO answers VALUES(?,?,?,?,?,?)", answers)
-    c.execute("INSERT INTO settings VALUES(?,?)",(marker,stamp))
-    audit(c,"operator","tasks.publish",marker)
+    if not published:
+        c.execute("INSERT INTO settings VALUES(?,?)",(marker,stamp))
+    if extra:
+        c.execute("INSERT INTO settings VALUES(?,?)",(extra_marker,stamp))
+    audit(c,"operator","tasks.publish",extra_marker if published else marker)
     return {"published":True,"questions":len(questions),"answers":len(answers),"published_at":stamp}
