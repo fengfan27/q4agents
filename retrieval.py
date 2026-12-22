@@ -256,7 +256,7 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
         if editorial and not recognized and not q.wants_fixtures:
             # Keep explicit operations in scope even for short queries. A body
             # mention of "per", "group" or "NULL" alone is weak evidence.
-            required = q.terms & {"rstrip","removesuffix","dumps","excel"}
+            required = q.terms & {"rstrip","removesuffix","dumps","excel","pandas","polars"}
             if "count" in q.terms and q.terms & {"excel","sql","sqlite"}:
                 required.add("count")
             if required - matched:

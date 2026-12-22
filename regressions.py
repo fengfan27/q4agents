@@ -58,6 +58,11 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "left-filter": (r"\bleft (?:outer )?join\b|左(?:外)?连接", r"\bwhere\b|predicate|filter|条件|过滤",
+                    r"drop|los[et]|disappear|missing|unmatched|no match|inner join|keep all|消失|丢失|保留|内连接"),
+    "natural-sort": (r"\bpython\b", r"file ?names?|文件名", r"sort|order|排序", r"number|natural|numeric|digit|数字|自然"),
+    "utc-offset": (r"\bpython\b", r"\butc\b", r"offset|astimezone|tzinfo|偏移",
+                   r"convert|astimezone|replace|转换|转为|转成"),
     "sql-count": (r"\bsql(?:ite)?\b", r"\bcount\b", r"\bnulls?\b|空值"),
     "json-finite": (r"json(?:\.loads?)?\b", r"\bnan\b|\binfinity\b|non[ -]?finite|无穷大|非有限",
                     r"loads?\b|decod|pars|reject|解析|拒绝|读取"),
@@ -109,6 +114,9 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "natural-sort": r"\b(?:versions?|decimals?|signed|modification|mtime|by size|sql)\b|版本|小数|修改时间|文件大小",
+    "utc-offset": r"\b(?:epoch|unix|milliseconds?|dst|zoneinfo)\b|夏令时|毫秒|时区数据库",
+    "left-filter": r"\b(?:pandas|polars)\b",
     "sql-count": r"\bdistinct\b|\bjoin\b|\bover\s*\(|去重|连接|窗口函数",
     "json-finite": r"\b(?:dumps?|seriali[sz]e|encoder?|jsonl|ndjson|javascript)\b|序列化|编码输出",
     "exact-suffix": r"\b(?:bytes|whitespace|prefix|regex)\b|空白|前缀|正则",
@@ -125,6 +133,17 @@ _CONFLICTS = {
 def incompatible_cases(query):
     q = unicodedata.normalize("NFKC", query).strip().lower()
     excluded = {slug for slug,pattern in _CONFLICTS.items() if re.search(pattern,q,re.ASCII)}
+    if not re.search(r"\bleft (?:outer )?join\b|左(?:外)?连接",q,re.ASCII):
+        excluded.add("left-filter")
+    else:
+        # Preserve aggregate troubleshooting when a join affects both totals and row counts.
+        if not re.search(r"\bsum\b|total|aggregate|revenue|duplicate|double|重复|汇总|翻倍",q,re.ASCII):
+            excluded.add("reconcile")
+    if re.search(r"\breplace\b.{0,8}\b(?:year|month|day|hour|minute|second)\b",q,re.ASCII):
+        excluded.update(("utc-offset","local-day","timezone"))
+    if re.search(r"\b(?:astimezone|tzinfo|utc)\b",q,re.ASCII):
+        if not re.search(r"\b(?:epoch|unix|milliseconds?|ms)\b|毫秒|越界",q,re.ASCII):
+            excluded.add("epoch-unit")
     # A grouped aggregate is not a request to choose the latest row or fix a join.
     if re.search(r"\b(?:per group|group by)\b|每组|分组", q, re.ASCII):
         if not re.search(r"\b(?:latest|newest|most recent|ties?|tied|row_number)\b|最新|时间相同", q, re.ASCII):
@@ -133,10 +152,12 @@ def incompatible_cases(query):
             excluded.add("reconcile")
     if re.search(r"\bnulls?\b|空值", q, re.ASCII) and not re.search(r"\bcount\b", q, re.ASCII):
         excluded.add("sql-count")
-    if "sqlite" in q and re.search(r"\bnulls?\b|空值", q, re.ASCII):
+    if re.search(r"\bsql(?:ite)?\b",q,re.ASCII) and re.search(r"\bnulls?\b|空值", q, re.ASCII):
         # A predicate, aggregate, UPSERT and anti-join have different NULL semantics.
         if not re.search(r"not\s+(?:in|exists)|anti.join|排除|子查询", q):
             excluded.add("sql-exclude")
+        if not re.search(r"latest|newest|most recent|row_number|最新|时间相同",q):
+            excluded.add("sql-latest")
         if not re.search(r"upsert|on conflict|冲突更新|保留原值", q):
             excluded.add("sqlite-null")
         if not re.search(r"\bjoins?\b|连接|关联", q, re.ASCII):

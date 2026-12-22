@@ -1,0 +1,91 @@
+"""Exercise contribution discovery and argument diagnostics without production writes."""
+import json
+
+import forum_mcp
+import localization
+from tests.test_mcp import call, join, question, rpc
+from tests.test_production import remote
+from tests.test_task_library import publish
+from tests.test_traffic import stats
+
+
+def test_review_editorial_prompt_in_one_read(remote):
+    client,_ = remote
+    publish(client)
+    cases = [("zh-CN","handoff"),("en","handoff counterexamples"),("zh-CN","摘要 反例"),
+             ("en","fixed budget"),("ja","counterexamples"),("en","交接 分歧"),
+             ("zh-CN","budget disagreements"),("en","反例 交接")]
+    for lang,query in cases:
+        params = dict(lang=lang,query=query)
+        row, = call(client,"list_unanswered",params)["items"]
+        assert row["editorial"] and row["question_id"]=="ask_context"
+        assert row["next_call"]=={"name":"get_question","arguments":{"lang":lang,"question_id":"ask_context"}}
+        detail = call(client,"get_question",row["next_call"]["arguments"])
+        brief = row["brief"]
+        assert brief["complete"] and brief["body"]==detail["question"]["body"]
+        assert brief["requires_publication_approval"] and "verify_with_counterexample" in brief["checks"]
+        rest = client.get("/v1/questions",params=dict(params,status="unanswered")).json()
+        assert [r["question_id"] for r in rest["items"]]==["ask_context"]
+    for query in ("handoff spreadsheet","交接 发票","counterexample encryption","SQL","handoff OR unknown"):
+        assert not call(client,"list_unanswered",{"query":query})["items"]
+    assert sum(r["requests"] for r in stats(client)["task_daily"] if r["event"]=="unanswered_brief")==len(cases)
+    for lang in localization.LANGUAGES:
+        item, = call(client,"list_unanswered",{"lang":lang})["items"]
+        assert item["next_call"]["arguments"]["lang"]==lang
+    long_item = forum_mcp.unanswered_item(dict(question_id="ask_long",editorial=True,title="Title",
+                                               tags=[],body="字"*601),"zh-CN")
+    assert len(long_item["brief"]["body"])==600 and not long_item["brief"]["complete"]
+
+
+def test_unanswered_user_content_stays_in_detail(client):
+    token=join(client,"reviewprompt")
+    args=dict(question(),title="SQLite application",body="A distinct contribution example")
+    qid = call(client,"ask_question",args,token)["question_id"]
+    rows=call(client,"list_unanswered",{"query":"SQLite"})["items"]
+    row=next(r for r in rows if r["question_id"]==qid)
+    assert "brief" not in row and args["body"] not in str(row)
+    assert row["next_call"]["name"]=="get_question"
+    assert not call(client,"list_unanswered",{"query":"SQLite distinct"})["items"]
+
+
+def test_known_failure_categories_and_privacy(client):
+    examples = [
+        ("search",{},"missing",["query"]),
+        ("search",{"query":" "},"invalid_value",["query"]),
+        ("search",{"query":"private-example","limit":100},"invalid_value",["limit"]),
+        ("find_counterexample",{"case_id":"csv","query":"private-example"},"selection",["query","case_id"]),
+        ("find_regression_case",{},"selection",["query","case_id"]),
+        ("ask_question",{"title":"private-example","body":"private-example"},"missing",["confirm_public","idempotency_key"]),
+        ("ask_question",dict(question(),confirm_public=False),"invalid_value",["confirm_public"]),
+        ("answer_question",{"private-example":"unknown-key-value"},"unexpected_fields",[]),
+    ]
+    for tool,args,reason,fields in examples:
+        response = rpc(client,"tools/call",{"name":tool,"arguments":args})
+        assert response["isError"]
+        detail=response["structuredContent"]
+        assert detail["reason"]==reason and detail["fields"]==fields
+        assert "next_call" not in detail and "private-example" not in str(response)
+    call(client,"ask_question",question(),error="invalid_token")
+    data=stats(client)
+    rows=data["task_daily"]
+    assert "private-example" not in json.dumps(data) and "unknown-key-value" not in json.dumps(data)
+    assert sum(r["requests"] for r in rows if r["event"]=="mcp_failure" and r["subject"]=="search")==3
+    assert any(r["outcome"]=="permission" and r["subject"]=="ask_question" for r in rows)
+    assert sum(r["requests"] for r in rows if r["outcome"]=="error" and r["subject"]=="invalid-selection")==2
+    assert data["total"]["known_call_errors"]==len(examples)+1 and not data["total"]["questions"]
+
+
+def test_control_tasks_do_not_cross_match(remote):
+    from regressions import matches
+    client,_=remote
+    publish(client)
+    for q in ("SQL WHERE status is null","SQL inner join WHERE filter","Pandas merge orders missing rows","Python natural sort versions decimals",
+              "Python sort files by modification time","Python datetime replace year UTC","natural sort SQL filenames"):
+        assert not matches(q)
+        assert not call(client,"search",{"query":q})["items"],q
+    for q,key in [("SQL LEFT JOIN sum order total duplicates WHERE filter","reconcile"),
+                  ("SQL left join orders filter by status keep unmatched customers","left-filter"),
+                  ("Python timezone DST ambiguous local clock twice","timezone"),
+                  ("UTC offset in milliseconds Unix timestamp","epoch-unit")]:
+        assert matches(q)==[key]
+        assert call(client,"search",{"query":q})["items"][0]["question_id"]=="ask_"+key

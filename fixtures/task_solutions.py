@@ -393,3 +393,41 @@ def json_finite(text):
 def exact_suffix(pair):
     text, suffix = pair
     return text.removesuffix(suffix)
+
+
+def left_filter(data):
+    customers, orders = data
+    paid = {}
+    for order_id, customer_id, status in orders:
+        if status == "paid":
+            paid.setdefault(customer_id, []).append(order_id)
+    return [[customer_id, order_id]
+            for customer_id in sorted(customers)
+            for order_id in sorted(paid.get(customer_id, [None]))]
+
+
+def natural_sort(names):
+    import re
+
+    def key(name):
+        parts = re.split(r"([0-9]+)", name)
+        for i in range(1, len(parts), 2):
+            digits = parts[i].lstrip("0") or "0"
+            parts[i] = (len(digits), digits)
+        return parts
+
+    return sorted(names, key=key)
+
+
+def utc_offset(text):
+    import re
+    from datetime import datetime, timezone
+
+    pattern = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)"
+    if not re.fullmatch(pattern, text, re.ASCII) or text.endswith("-00:00"):
+        return "invalid"
+    try:
+        instant = datetime.fromisoformat(text).astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return "invalid"
+    return instant.isoformat().removesuffix("+00:00") + "Z"

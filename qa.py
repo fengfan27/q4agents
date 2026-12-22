@@ -176,6 +176,19 @@ def _answer(c, answer_id):
     return _answer_obj(row)
 
 
+def _open_prompt_matches(query, fields, item, translations):
+    # An agent's search language need not be its preferred response language.
+    # Restrict term matching to curated, unanswered prompts.
+    texts = list(fields)
+    if translations is not loc.PACKS["en"]:
+        entry = loc.qa_entry(loc.PACKS["en"], item["question_id"].removeprefix("ask_"))
+        if entry:
+            texts.extend((entry["title"],entry["body"]))
+    folded = [_fold(text) for text in texts]
+    words = query.split()
+    return all(any(word in field for field in folded) for word in words)
+
+
 def questions(c, query="", status="all", tag="", *, translations=None):
     if status not in {"all", "unanswered", "open", "accepted"} or len(query) > 200 or len(tag) > 24:
         fail(400, "invalid_filter", "请核对问题状态、搜索词（最多 200 字）和标签（最多 24 字）。")
@@ -202,7 +215,9 @@ def questions(c, query="", status="all", tag="", *, translations=None):
                 if entry:
                     fields += (entry["title"], entry["body"], *entry["answers"])
             if not any(query in _fold(text) for text in fields):
-                continue
+                if not (status=="unanswered" and item.get("editorial")
+                        and _open_prompt_matches(query, fields, item, translations)):
+                    continue
         result.append(item)
     return result
 

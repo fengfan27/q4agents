@@ -242,7 +242,11 @@ def record(request, response):
     signal = getattr(state,"task_signal",None)
     if failed and (tool in regressions.TASKS or tool in regressions.SUITE_TOOLS):
         # Only fixed validation categories, never the input or exception.
-        signal = (tool,getattr(state,"suite_failure",""),"error",0)
+        reason = getattr(state,"suite_failure","") or getattr(state,"forum_failure","")
+        signal = (tool,reason,"error",0)
+    elif failed and tool in TOOLS:
+        # Keep general tool failures out of the task-only error numerator.
+        signal = ("mcp_failure",tool,getattr(state,"forum_failure","unclassified"),0)
     if signal:
         statements.append(("INSERT INTO task_daily VALUES(?,?,?,?,?,?,?,1) ON CONFLICT DO UPDATE SET requests=requests+1",
                            (day,kind,source,*signal)))

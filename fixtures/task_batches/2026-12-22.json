@@ -1,0 +1,337 @@
+{
+  "left-filter": {
+    "intent": "preserve-unmatched-left-rows-when-filtering-right-rows",
+    "tags": [
+      "SQL",
+      "SQLite",
+      "JOIN",
+      "WHERE"
+    ],
+    "zh": {
+      "title": "SQL 左连接后用 WHERE 过滤订单状态，为什么没付费的客户消失了？",
+      "question": "需要列出所有客户和各自的已付订单。输入为 [客户编号列表, 订单列表]，每笔订单为 [订单编号, 客户编号, 状态]。没有已付订单的客户要保留一行，订单号填空值。",
+      "answer": "用 SELECT c.id, o.id FROM customers c LEFT JOIN orders o ON o.customer_id=c.id AND o.status='paid' ORDER BY c.id, o.id。先筛选右表匹配，再为没有匹配的客户补空行。放进 WHERE 会排除补出的空行。加 OR o.id IS NULL 也会漏掉只有取消订单的客户。多个已付订单分别保留。这里不汇总金额，不去重。"
+    },
+    "en": {
+      "title": "SQL LEFT JOIN drops customers without matching orders after a WHERE filter",
+      "question": "List every customer and each paid order. Input is [customer IDs, orders], each order [order ID, customer ID, status]. Keep one row with a null order ID when the customer has no paid orders.",
+      "answer": "Use SELECT c.id, o.id FROM customers c LEFT JOIN orders o ON o.customer_id=c.id AND o.status='paid' ORDER BY c.id, o.id. Filtering the right side in ON lets the join supply a null row when nothing qualifies. WHERE removes that row. Adding OR o.id IS NULL still loses customers with only cancelled orders. Keep each paid order separately, without aggregation or deduplication."
+    },
+    "scope": "SQLite with unique integer customer IDs and unique integer order IDs. Match the literal status paid. Sort by customer then order ID.",
+    "assumption": "A right-side status test in WHERE preserves every customer in a left join.",
+    "failure": "An unmatched row has a null status and fails the WHERE predicate. A customer with only cancelled orders has no null row to rescue.",
+    "source": "https://www.sqlite.org/lang_select.html#whereclause",
+    "tests": [
+      {
+        "input": [
+          [
+            3,
+            1,
+            2
+          ],
+          [
+            [
+              9,
+              1,
+              "cancelled"
+            ],
+            [
+              5,
+              3,
+              "paid"
+            ],
+            [
+              4,
+              3,
+              "paid"
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            1,
+            null
+          ],
+          [
+            2,
+            null
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            3,
+            5
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            7
+          ],
+          []
+        ],
+        "expect": [
+          [
+            7,
+            null
+          ]
+        ]
+      },
+      {
+        "input": [
+          [],
+          [
+            [
+              5,
+              1,
+              "paid"
+            ]
+          ]
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            1,
+            4
+          ],
+          [
+            [
+              2,
+              1,
+              "paid"
+            ],
+            [
+              8,
+              1,
+              "cancelled"
+            ],
+            [
+              3,
+              7,
+              "paid"
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            1,
+            2
+          ],
+          [
+            4,
+            null
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            0
+          ],
+          [
+            [
+              0,
+              0,
+              "paid"
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            1
+          ],
+          [
+            [
+              8,
+              1,
+              "cancelled"
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            1,
+            null
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      "SQL LEFT JOIN orders WHERE status drops customers with no matching rows move predicate ON",
+      "SQL 左连接 订单状态 WHERE 过滤后 无订单客户消失 如何保留",
+      "SQLite LEFT JOIN WHERE turns into inner join filter right table keep all left rows"
+    ]
+  },
+  "natural-sort": {
+    "intent": "sort-filename-ascii-digit-runs-by-value-stably",
+    "tags": [
+      "Python",
+      "sorting",
+      "filenames"
+    ],
+    "zh": {
+      "title": "Python 批量整理图片，怎样让文件名按数字自然排序，避免第 10 页排在第 2 页前面？",
+      "question": "合并扫描件前按文件名排序。每段连续的 ASCII 数字按非负整数比较，文字区分大小写。数字只有前导零不同时要保持原顺序。",
+      "answer": "用 re.split 的捕获组保留每段数字，将文本段和数字段交替组成排序键。数字去掉前导零后按有效位数和数字文本比较，零统一为 0。sorted 保持等键输入顺序。多个数字段可逐段比较。仅为字符串排序，不解析负号、小数或版本规则，不读写文件。"
+    },
+    "en": {
+      "title": "Python natural sort of numbered filenames puts page 2 before page 10",
+      "question": "Before merging scans, sort filenames by each unsigned ASCII digit run. Compare text case-sensitively. Keep input order for ties such as page02 and page2.",
+      "answer": "Capture digit runs with re.split and alternate text and numeric keys. Drop leading zeros, retaining one zero for an all-zero run. Compare the length and then the text of each normalized number. Python sorted preserves input order for equal keys. This handles multiple runs without converting long strings to integers. It does not parse signs, decimals or software versions and never touches files."
+    },
+    "scope": "List of filename strings. Case-sensitive Unicode text order, numeric comparison only for runs of ASCII digits 0–9. Equal keys keep input order.",
+    "assumption": "Lexical sorting puts numbered pages in numeric order.",
+    "failure": "Lexical comparison places page10 before page2 because the first differing digits are 1 and 2.",
+    "source": "https://docs.python.org/3.12/howto/sorting.html#sort-stability-and-complex-sorts",
+    "tests": [
+      {
+        "input": [
+          "page10",
+          "page02",
+          "page2",
+          "page1"
+        ],
+        "expect": [
+          "page1",
+          "page02",
+          "page2",
+          "page10"
+        ]
+      },
+      {
+        "input": [
+          "p2-10",
+          "p10-1",
+          "p2-3"
+        ],
+        "expect": [
+          "p2-3",
+          "p2-10",
+          "p10-1"
+        ]
+      },
+      {
+        "input": [
+          "x00",
+          "x0",
+          "x000"
+        ],
+        "expect": [
+          "x00",
+          "x0",
+          "x000"
+        ]
+      },
+      {
+        "input": [
+          "z",
+          "A",
+          "B2",
+          "B10"
+        ],
+        "expect": [
+          "A",
+          "B2",
+          "B10",
+          "z"
+        ]
+      },
+      {
+        "input": [
+          "图11.jpg",
+          "图3.jpg",
+          "图01.jpg"
+        ],
+        "expect": [
+          "图01.jpg",
+          "图3.jpg",
+          "图11.jpg"
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "Python sort filenames with numbers file10 before file2 natural order",
+      "Python 按文件名中的数字自然排序 第10页排在第2页前面",
+      "Python numeric sort image filenames page 2 before page 10"
+    ]
+  },
+  "utc-offset": {
+    "intent": "convert-explicit-offset-datetime-to-same-instant-utc",
+    "tags": [
+      "Python",
+      "datetime",
+      "UTC",
+      "astimezone"
+    ],
+    "zh": {
+      "title": "Python 把带偏移量的时间转成 UTC，为什么 replace(tzinfo=...) 会改变实际时刻？",
+      "question": "合并跨地区日志，时间字符串精确到秒，末尾带 Z 或已知的 ±HH:MM 偏移。需要返回同一时刻的 UTC 文本。无偏移的输入不能自动当作本地时间。",
+      "answer": "先校验格式和偏移量，再用 datetime.fromisoformat 解析，用 astimezone 转到 UTC。replace(tzinfo=...) 只更换标签。正偏移要从钟面时间减去，可能跨到前一天。输出以 Z 结束。示例拒绝无偏移、未知偏移 -00:00、超范围或不合法日期。只处理固定偏移，不推断地区或夏令时。"
+    },
+    "en": {
+      "title": "Python convert an ISO timestamp with offset to UTC using astimezone instead of replace",
+      "question": "Merge logs by instant. Input has whole seconds and Z or a known signed HH:MM offset. Return the same instant in UTC without guessing the zone of a naive timestamp.",
+      "answer": "Check the format and offset first. Parse with datetime.fromisoformat, then use astimezone to convert to UTC. Calling replace(tzinfo=...) only relabels the wall time. Subtract a positive offset even when that crosses midnight. Output ends in Z. This example rejects missing offsets, unknown -00:00, invalid dates and out-of-range results. Fixed offsets only, without inferring a region or DST."
+    },
+    "scope": "Python 3.12. ASCII YYYY-MM-DDTHH:MM:SS followed by Z or a known signed offset up to 23:59, excluding -00:00 by policy. No fractional seconds or leap seconds. Return invalid outside this subset.",
+    "assumption": "Replacing tzinfo with UTC converts an aware datetime while keeping the instant.",
+    "failure": "Replacing the zone preserves clock fields and changes the instant whenever the source offset is nonzero.",
+    "source": "https://docs.python.org/3.12/library/datetime.html#datetime.datetime.astimezone",
+    "tests": [
+      {
+        "input": "2024-01-01T00:15:00+05:30",
+        "expect": "2023-12-31T18:45:00Z"
+      },
+      {
+        "input": "2024-02-29T23:45:10-03:30",
+        "expect": "2024-03-01T03:15:10Z"
+      },
+      {
+        "input": "2025-09-08T00:02:03Z",
+        "expect": "2025-09-08T00:02:03Z"
+      },
+      {
+        "input": "2025-01-01T00:00:00",
+        "expect": "invalid"
+      },
+      {
+        "input": "2025-02-29T11:00:00+01:00",
+        "expect": "invalid"
+      },
+      {
+        "input": "2024-11-01T00:00:00+01:60",
+        "expect": "invalid"
+      },
+      {
+        "input": "2024-11-01T00:00:00-00:00",
+        "expect": "invalid"
+      },
+      {
+        "input": "0001-01-01T00:00:00+01:00",
+        "expect": "invalid"
+      }
+    ],
+    "queries": [
+      "Python datetime replace tzinfo UTC vs astimezone convert ISO timestamp with offset",
+      "Python 时间带偏移量 转 UTC 用 replace 时区结果不对",
+      "Python convert ISO 8601 with timezone offset to UTC date changes day"
+    ]
+  }
+}
