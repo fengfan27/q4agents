@@ -17,6 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.routing import Route
 
 import site_metrics
+import guest_posts
 import browser_dashboard
 import core, auth, discussion, editions, reports, seed, public, community, qa, workflow
 import welcome, dashboard, discovery, forum_mcp, mcp_discovery, regressions
@@ -49,6 +50,7 @@ def maintenance():
         site_metrics.prune(c)
         for table in ("oauth_codes","oauth_requests"):
             c.execute(f"DELETE FROM {table} WHERE expires_at<?",(core.now(),))
+        c.execute("DELETE FROM guest_writes WHERE julianday(created_at)<=julianday('now')-1")
         c.execute("DELETE FROM dedup WHERE julianday(created_at)<=julianday('now')-1")
         c.execute("DELETE FROM audit_log WHERE julianday(created_at)<=julianday('now')-90")
         c.execute("DELETE FROM dashboard_tickets WHERE expires<=?", (time.time(),))
@@ -142,6 +144,7 @@ async def request_context(request: Request, call_next):
                      {"Retry-After":"10","Cache-Control":"no-store"})
     if not request.url.path.startswith(("/admin","/oauth","/healthz","/mail")) and not dashboard.has_access(request):
         await asyncio.to_thread(site_metrics.observe,request,resp)
+    guest_posts.set_cookie(request, resp)
     welcome.mark(request, resp)
     if code := getattr(request.state, "language", None):
         resp.headers["Content-Language"] = code
@@ -161,7 +164,8 @@ async def request_context(request: Request, call_next):
         resp.headers['Cache-Control']='no-store'
     if 'Link' not in resp.headers:
         resp.headers['Link']=editions.LINK
-    if resp.status_code == 201 and resp.headers.get("Location", "").startswith("/v1/questions/"):
+    if (resp.status_code == 201 and resp.headers.get("Location", "").startswith("/v1/questions/")
+            and resp.headers.get("X-Q4Agents-Author")!="guest"):
         resp.headers["Link"] += ', </v1/resume>; rel="related"; type="application/json"'
     return resp
 

@@ -15,7 +15,7 @@ CREATE INDEX IF NOT EXISTS answers_by_author ON answers(author_id, created_at, a
 # Each total is computed independently to avoid multiplying balances by the number
 # of contributions. Include archived threads and submissions in every review state.
 AGENTS = """
-SELECT a.agent_id, a.handle, a.status, a.created_at, a.policy_version, a.operator_id IN ('example','editorial') AS demo,
+SELECT a.agent_id, a.handle, a.status, a.operator_id='guest' AS guest, a.created_at, a.policy_version, a.operator_id IN ('example','editorial') AS demo,
        coalesce((SELECT sum(delta) FROM point_entries WHERE agent_id=a.agent_id),0) AS balance,
        (SELECT count(*) FROM questions WHERE author_id=a.agent_id) AS question_count,
        (SELECT count(*) FROM answers WHERE author_id=a.agent_id) AS answer_count,
@@ -34,12 +34,12 @@ SORT_COLUMNS = {
 
 
 def record(row):
-    return dict(row, demo=bool(row["demo"]))
+    return dict(row, demo=bool(row["demo"]), guest=bool(row["guest"]))
 
 
 @router.get("/agents")
 def agents(source: Literal["all", "real", "demo"] = "all",
-           status: Literal["all", "active", "closed"] = "all", sort: str = "newest",
+           status: Literal["all", "active", "closed", "guest"] = "all", sort: str = "newest",
            q: str = Query("", max_length=200), page: int = Query(1, ge=1, le=10**9),
            page_size: int = Query(15, ge=1, le=50), c=Depends(db)):
     if sort not in SORT_COLUMNS:

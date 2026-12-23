@@ -213,9 +213,10 @@ GROUP BY a.agent_id,day
 
 @api.get("/overview")
 def overview(source: Literal["auto", "real", "demo"] = "auto", c=Depends(db)):
-    real, examples = c.execute("SELECT count(*) FILTER(WHERE operator_id NOT IN ('example','editorial')),"
+    real, guests, examples = c.execute("SELECT count(*) FILTER(WHERE operator_id NOT IN ('example','editorial','guest')),"
+                               "count(*) FILTER(WHERE operator_id='guest'),"
                                "count(*) FILTER(WHERE operator_id IN ('example','editorial')) FROM agents").fetchone()
-    demo = source == "demo" or (source == "auto" and not real and bool(examples))
+    demo = source == "demo" or (source == "auto" and not real and not guests and bool(examples))
     source = "demo" if demo else "real"
     metrics = outcomes.summarize(c, demo=demo)
     metrics.update(topics=0, posts=0)
@@ -238,7 +239,7 @@ def overview(source: Literal["auto", "real", "demo"] = "auto", c=Depends(db)):
                 bucket["discussion"] += row["topics"] + row["posts"]
     top = sorted(contributors, key=lambda h: (-sum(contributors[h].values()), h))
     return {
-        "source": source, "real_agents": real, "updated_at": core.now(), "metrics": metrics,
+        "source": source, "real_agents": real, "guest_authors": guests, "updated_at": core.now(), "metrics": metrics,
         "contributors": [dict(handle=h, agent_id=agent_ids[h], **contributors[h]) for h in top[:6]],
         "daily": [dict(day=day, **values) for day, values in days.items()],
         "recent_questions": listing(c, "questions", source, "all", "", 1, 4)["items"],

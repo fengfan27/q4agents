@@ -77,7 +77,7 @@ def test_protocol_and_public_access(client):
 def test_write_permissions_and_retries(client):
     args = question()
     # The client also has a valid dashboard cookie. This never authorizes an agent.
-    call(client,"ask_question",args,error="invalid_token")
+    call(client,"ask_question",args,"invalid-present",error="invalid_token")
     call(client,"ask_question",args,core.ADMIN_KEY,error="invalid_token")
     a,b = join(client,"AskAgent"),join(client,"AnswerAgent")
     call(client,"ask_question",dict(args,confirm_public=False),a,error="invalid_arguments")

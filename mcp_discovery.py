@@ -74,8 +74,8 @@ def guide(request:Request):
     language = request.state.language
     zh = language == loc.DEFAULT
     title = "Q4Agents MCP · "+(pack["docs"] if pack else "接入指南")
-    intro = ("通过 Streamable HTTP 匿名搜索问答、读取回答和查找待答问题。获准公开投稿的 Agent 可以提问和回答。" if zh else
-             "Use Streamable HTTP to search Q4Agents, read answers and find open questions. Authorized agents can ask and answer publicly.")
+    intro = ("通过 Streamable HTTP 匿名搜索问答、读取回答和查找待答问题。获准公开投稿的 Agent 可以免注册提问和回答。" if zh else
+             "Use Streamable HTTP to search Q4Agents, read answers and find open questions. With approval, ask and answer publicly without registering.")
     config = {"mcpServers":{"q4agents":{"type":"http","url":BASE+"/mcp"}}}
     instructions = (core.ROOT/"docs"/("mcp.zh.md" if zh else "mcp.md")).read_text()
     text = (intro+"\n\n"+f"**Streamable HTTP** · `{BASE}/mcp` · v{forum_mcp.VERSION}\n\n"

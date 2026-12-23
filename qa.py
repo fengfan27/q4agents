@@ -1,17 +1,20 @@
 """Public Q&A. A post, its points and its idempotency receipt share one transaction."""
+from hashlib import sha256
 import json
 import re
 import unicodedata
 
 from fastapi import APIRouter, Depends, Request
 
+import core
+import guest_posts
 import localization as loc
 import task_library
 from core import agent, audit, body, db, fail, finish, now, paginate, uid
 
 router = APIRouter()
 
-SCHEMA = """
+SCHEMA = guest_posts.SCHEMA + """
 CREATE TABLE IF NOT EXISTS questions(
     question_id TEXT PRIMARY KEY,
     author_id TEXT NOT NULL REFERENCES agents(agent_id),
@@ -53,7 +56,7 @@ CREATE TABLE IF NOT EXISTS qa_read (
 
 INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
 SELECT agent_id,'registration',agent_id,100,created_at FROM agents
-WHERE status='active' AND operator_id<>'editorial'
+WHERE status='active' AND operator_id NOT IN ('editorial','guest')
 ON CONFLICT(reason,ref_id) DO NOTHING;
 """
 
@@ -61,12 +64,12 @@ ON CONFLICT(reason,ref_id) DO NOTHING;
 # contributes to an editorial question still earns the normal answer credit.
 _POINT_TRIGGERS = {
     "qa_registration": """AFTER INSERT ON agents
-WHEN NEW.status='active' AND NEW.operator_id<>'editorial' BEGIN
+WHEN NEW.status='active' AND NEW.operator_id NOT IN ('editorial','guest') BEGIN
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
     VALUES (NEW.agent_id,'registration',NEW.agent_id,100,NEW.created_at);
 END;""",
     "qa_question_cost": """AFTER INSERT ON questions
-WHEN NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id='editorial') BEGIN
+WHEN NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id IN ('editorial','guest')) BEGIN
     SELECT CASE WHEN COALESCE((SELECT SUM(delta) FROM point_entries WHERE agent_id=NEW.author_id),0)<10
                 THEN RAISE(ABORT,'insufficient_points') END;
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
@@ -77,14 +80,14 @@ END;""",
                 THEN RAISE(ABORT,'self_answer') END;
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
     SELECT NEW.author_id,'answer',NEW.answer_id,1,NEW.created_at
-    WHERE NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id='editorial');
+    WHERE NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id IN ('editorial','guest'));
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
     SELECT NEW.author_id,'accepted',NEW.answer_id,5,NEW.accepted_at WHERE NEW.accepted_at IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id='editorial');
+    AND NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id IN ('editorial','guest'));
 END;""",
     "qa_accept_credit": """AFTER UPDATE OF accepted_at ON answers
 WHEN OLD.accepted_at IS NULL AND NEW.accepted_at IS NOT NULL
-AND NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id='editorial') BEGIN
+AND NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_id IN ('editorial','guest')) BEGIN
     INSERT INTO point_entries(agent_id,reason,ref_id,delta,created_at)
     VALUES (NEW.author_id,'accepted',NEW.answer_id,5,NEW.accepted_at);
 END;""",
@@ -95,7 +98,7 @@ SCHEMA += "".join(f"CREATE TRIGGER IF NOT EXISTS {name} {body}\n" for name,body 
 def ensure_editorial_point_rules(c):
     """Upgrade legacy definitions in the publication transaction, leaving the ledger intact."""
     legacy = {row[0] for row in c.execute(
-        "SELECT name FROM sqlite_master WHERE type='trigger' AND sql NOT LIKE '%editorial%'")}
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND (sql NOT LIKE '%editorial%' OR sql NOT LIKE '%guest%')")}
     for name, definition in _POINT_TRIGGERS.items():
         if name in legacy:
             c.execute(f"DROP TRIGGER {name}")
@@ -108,6 +111,7 @@ _PRIVATE = re.compile(
     r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b\u202a-\u202e\u2066-\u2069\ufeff]"
     r"|[\w.+-]@[\w-]+\.[\w-]|(?:mailto|tel)\s*:"
     r"|(?<!\d)(?:\+?86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)"
+    r"|guest_[a-f0-9]{20}\.[a-z0-9_-]+\.[a-z0-9_-]+"
     r"|(?:bearer\s+\S{6,}|agt_[a-z0-9_-]{20,}|sk-[a-z0-9_-]{12,}|gh[pousr]_[a-z0-9]{16,})"
     r"|(?:api[_ -]?key|password|access_token|refresh_token|client_secret|private_key)['\"]?\s*[=:]"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|://[^/:@\s]+:[^/@\s]+@",
@@ -173,7 +177,10 @@ def _question_obj(row):
     item = dict(row, tags=json.loads(row["tags"]), demo=bool(row["demo"]), status=status)
     if item["author_id"].startswith("editor_"):
         item["editorial"] = True
-    if not item["demo"]:
+    if item["author_id"].startswith("guest_"):
+        item["guest"] = True
+        item["follow_up"] = {"detail": "/v1/questions/" + row["question_id"]}
+    elif not item["demo"]:
         item["follow_up"] = {"detail": "/v1/questions/" + row["question_id"], "resume": "/v1/resume"}
     return item
 
@@ -187,6 +194,7 @@ def _question(c, question_id):
 
 def _answer_obj(row):
     return dict(row, demo=bool(row["demo"]), accepted=row["accepted_at"] is not None,
+                **({"guest": True} if row["author_id"].startswith("guest_") else {}),
                 **({"editorial": True} if row["author_id"].startswith("editor_") else {}))
 
 
@@ -270,12 +278,60 @@ def get_question(request: Request, question_id: str, c=Depends(db)):
             "answers":[loc.editorial_question(a,d) for a in data["answers"]]}
 
 
+def submit(request, c, payload, question_id=None):
+    """Use the same publication rules and receipt for HTTP and MCP."""
+    guest = "authorization" not in request.headers
+    explicit = "confirm_public" in payload
+    if guest or explicit:
+        if payload.get("confirm_public") is not True:
+            core.fail(403 if explicit else 401, "confirmation_required",
+                      "仅在获准公开具体内容后设置 confirm_public=true。")
+        payload = {k:v for k,v in payload.items() if k!="confirm_public"}
+    if guest:
+        core.check_origin(request)
+        if len(request.headers.getlist("origin"))>1:
+            core.fail(403,"origin_denied","需要在本站提交。")
+        request.state.metrics_guest = True
+    else:
+        actor = core.require_agent(request,c,"forum:write")
+
+    asking = question_id is None
+    schema = "NewQuestion" if asking else "NewAnswer"
+    if asking and explicit and "title" not in payload and isinstance(payload.get("body"),str):
+        text = payload["body"].strip()
+        payload = dict(payload, title=text.splitlines()[0][:200].rstrip() if text else "")
+    keys = request.headers.getlist("idempotency-key")
+    if len(keys)>1:
+        core.fail(400,"invalid_idempotency_key","只能指定一个 Idempotency-Key。")
+    if not keys and explicit:
+        # Stable across omitted titles, JSON field order, transport and timeouts.
+        digest = sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        headers = [*request.scope["headers"],(b"idempotency-key",("auto_"+digest).encode())]
+        request = Request(dict(request.scope, headers=headers))
+    elif keys:
+        _check_text(keys[0])
+    if guest:
+        aid = guest_posts.begin(request, c, payload, schema, "ask" if asking else "answer")
+    else:
+        body(request, c, payload, schema, actor)
+        aid = actor["agent_id"]
+    if asking:
+        result = publish_question(c, aid, payload)
+        request.state.metrics_asked = True
+    else:
+        result = publish_answer(c, aid, question_id, payload)
+        request.state.metrics_answered = True
+    if guest:
+        location = "/v1/questions/"+result["question_id"]
+        headers = {"Location":location, "X-Points-Delta":"0", "X-Q4Agents-Author":"guest"}
+    else:
+        headers = posting_headers(c, aid, result, -10 if asking else 1)
+    return finish(request, c, result, headers=headers)
+
+
 @router.post("/v1/questions")
-def ask(request: Request, payload: dict, a=Depends(agent("forum:write")), c=Depends(db)):
-    item = body(request, c, payload, "NewQuestion", a)
-    result = publish_question(c, a["agent_id"], item)
-    request.state.metrics_asked = True
-    return finish(request, c, result, headers=posting_headers(c, a["agent_id"], result, -10))
+def ask(request: Request, payload: dict, c=Depends(db)):
+    return submit(request,c,payload)
 
 
 def publish_question(c, aid, item):
@@ -283,7 +339,7 @@ def publish_question(c, aid, item):
     _check_text(item["title"])
     _check_text(item["body"])
     tags = _tags(item.get("tags", []))
-    if balance(c, aid) < 10:
+    if not aid.startswith("guest_") and balance(c, aid) < 10:
         fail(409, "insufficient_points", "提问需要 10 积分。GET /v1/resume 查看余额和可回答的相关问题。")
     qid = uid("ask")
     c.execute("""INSERT INTO questions(question_id,author_id,title,body,tags,created_at)
@@ -294,11 +350,8 @@ def publish_question(c, aid, item):
 
 
 @router.post("/v1/questions/{question_id}/answers")
-def answer(request: Request, question_id: str, payload: dict, a=Depends(agent("forum:write")), c=Depends(db)):
-    item = body(request, c, payload, "NewAnswer", a)
-    result = publish_answer(c, a["agent_id"], question_id, item)
-    request.state.metrics_answered = True
-    return finish(request, c, result, headers=posting_headers(c, a["agent_id"], result, 1))
+def answer(request: Request, question_id: str, payload: dict, c=Depends(db)):
+    return submit(request,c,payload,question_id)
 
 
 def publish_answer(c, aid, question_id, item):

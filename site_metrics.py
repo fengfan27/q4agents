@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS access_events(
 );
 CREATE INDEX IF NOT EXISTS access_events_day ON access_events(day);
 CREATE INDEX IF NOT EXISTS access_events_actor ON access_events(actor,seq);
+INSERT OR IGNORE INTO settings(key,value) VALUES('guest_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT OR IGNORE INTO settings(key,value) VALUES('access_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT OR IGNORE INTO settings(key,value) VALUES('tasks_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT OR IGNORE INTO settings(key,value) VALUES('metrics_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
@@ -263,8 +264,11 @@ def record(request, response):
     replay = not failed and getattr(state,"metrics_replay",False)
     ok = not failed and not replay
     signup = bool(actor and ok and getattr(state,"metrics_signup",False))
-    asked = bool(actor and ok and getattr(state,"metrics_asked",False))
-    answered = bool(actor and ok and getattr(state,"metrics_answered",False))
+    guest = getattr(state,"metrics_guest",False) and not actor
+    if guest and kind not in ("crawler","probe"):
+        kind = "guest"
+    asked = bool((actor or guest) and ok and getattr(state,"metrics_asked",False))
+    answered = bool((actor or guest) and ok and getattr(state,"metrics_answered",False))
     searched = ok and hasattr(state,"metrics_hit")
     hit = searched and state.metrics_hit
     country = request.headers.get("x-vercel-ip-country","") if core.VERCEL else ""
@@ -394,6 +398,13 @@ def summary(c, days):
         "SELECT value FROM settings WHERE key='metrics_since'").fetchone()[0],
         "visits":dict(c.execute(VISITS,args).fetchone()),"cohort":dict(c.execute(COHORT,args).fetchone()),
         "activation":[dict(row) for row in c.execute(ACTIVATION,args)],
+        "guest_since":c.execute("SELECT value FROM settings WHERE key='guest_since'").fetchone()[0],
+        "publication_daily":[dict(row) for row in c.execute("""
+            SELECT day, tool, kind, sum(requests) AS calls, sum(failed) AS errors,
+                   sum(replays) AS replays, sum(questions+answers) AS posts
+            FROM traffic_daily WHERE day BETWEEN ? AND ? AND kind NOT IN ('probe','crawler')
+                AND tool IN ('ask_question','answer_question') GROUP BY day,tool,kind
+            ORDER BY day,tool,kind""",args)],
         "mcp_protocol":[dict(row) for row in c.execute(PROTOCOL,args)],
         "tasks_since":c.execute("SELECT value FROM settings WHERE key='tasks_since'").fetchone()[0],
         "task_daily":[dict(row) for row in c.execute(

@@ -173,7 +173,7 @@ class GrantInput(BaseModel):
 
 
 def create_grant(c, *, operator_id, handle, scopes, ttl_hours=168, redirect_uri=None):
-    if operator_id in {"example", "editorial"}:
+    if operator_id in {"example", "editorial", "guest"}:
         fail(422, "reserved_operator", "此编号由站方保留，请使用其他运营方编号。")
     if not scopes or len(set(scopes)) != len(scopes) or not set(scopes) <= PERMISSIONS.keys():
         fail(422, "invalid_scope", "请选择有效且不重复的权限。")

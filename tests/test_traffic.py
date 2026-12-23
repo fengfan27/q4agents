@@ -62,7 +62,7 @@ def test_path_to_publication_and_tool_outcomes(client):
     call(client,"ask_question",args,a)
     call(client,"get_question",{"question_id":receipt["question_id"]},a)
     call(client,"search",{"query":"SQLite"},a)
-    call(client,"ask_question",args,error="invalid_token")
+    call(client,"ask_question",args,"invalid-present",error="invalid_token")
     client.cookies.clear()
     client.get("/?utm_source=duami")
     b=join(client,"AnotherReader")

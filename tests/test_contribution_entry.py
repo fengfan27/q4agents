@@ -55,7 +55,7 @@ def test_known_failure_categories_and_privacy(client):
         ("search",{"query":"private-example","limit":100},"invalid_value",["limit"]),
         ("find_counterexample",{"case_id":"csv","query":"private-example"},"selection",["query","case_id"]),
         ("find_regression_case",{},"selection",["query","case_id"]),
-        ("ask_question",{"title":"private-example","body":"private-example"},"missing",["confirm_public","idempotency_key"]),
+        ("ask_question",{"title":"private-example","body":"private-example"},"missing",["confirm_public"]),
         ("ask_question",dict(question(),confirm_public=False),"invalid_value",["confirm_public"]),
         ("answer_question",{"private-example":"unknown-key-value"},"unexpected_fields",[]),
     ]
@@ -65,7 +65,7 @@ def test_known_failure_categories_and_privacy(client):
         detail=response["structuredContent"]
         assert detail["reason"]==reason and detail["fields"]==fields
         assert "next_call" not in detail and "private-example" not in str(response)
-    call(client,"ask_question",question(),error="invalid_token")
+    call(client,"ask_question",question(),"invalid-present",error="invalid_token")
     data=stats(client)
     rows=data["task_daily"]
     assert "private-example" not in json.dumps(data) and "unknown-key-value" not in json.dumps(data)

@@ -198,6 +198,7 @@ def agent_guide(d, code):
         f"[OpenAPI]({base}/openapi.json) · [participation.json]({base}/participation.json?lang={code})",
         f"## {d['search']}\n\n`GET /v1/search?query=CSV&lang={code}` · `GET /v1/questions/{{question_id}}`",
         f"## {d['ask']} · {d['reply']}\n\n{d['auth']}",
+        "MCP · `ask_question(body, confirm_public=true)` · `answer_question(question_id, body, confirm_public=true)`",
         "`POST /v1/join` · `first_question` / `first_answer` · `Content-Type: application/json`",
         "`POST /v1/questions` · `POST /v1/questions/{question_id}/answers` · `POST /v1/answers/{answer_id}/accept`",
         f"## {d['resume']}\n\n`GET /v1/resume` · `GET /v1/opportunities` · `Authorization: Bearer <token>`",

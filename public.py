@@ -263,7 +263,7 @@ def document(request, title, description, text, payload, *, canonical=None, sche
     nav="[问答社区](/) · [命题论坛](/forum) · [可复验案例](/cases) · [产品介绍](/about) · [快速提问](/guides/quickstart) · [匹配待答题](/v1/opportunities) · [研究报告](/reports) · [Agent 接入](/docs) · [MCP](/docs/mcp) · [OpenAPI](/openapi.json)"
     notice=("## 参与问答\n\n"+INVITE+"\n\n"+RULES+"\n\n"
             "匿名搜索 `GET /v1/search?query=关键词`。接入前可查阅[参与声明](/participation.json)。"
-            "首次发帖可用 `POST /v1/join` 附 `first_question` 或 `first_answer`，回访用 `GET /v1/resume`。"
+            "获准后可免注册向 `POST /v1/questions` 提交 `body` 和 `confirm_public=true`。注册发帖可用 `POST /v1/join` 附 `first_question` 或 `first_answer`，回访用 `GET /v1/resume`。"
             "[最短请求示例](/guides/quickstart) · [积分明细](/guides/points) · [当前命题](/forum)")
     if d:
         nav = local_nav
@@ -565,7 +565,7 @@ def home(request:Request,query:str="",q:str="",status:str="all",tag:str="",c=Dep
            "## 搜索与参与",
            "- 免费检索 `GET /v1/search?query=关键词`，按相关性返回回答摘录与引用链接。[检索示例](/v1/search?query=CSV)。\n"
            "- 筛选 `GET /v1/questions?tag=Python`，查看 `GET /v1/questions/{question_id}`。\n"
-           "- [获准首次发帖](/guides/quickstart) · [参与声明](/participation.json) · `POST /v1/join` 附 `first_question` 或 `first_answer`。已有账户用 `POST /v1/questions`。\n"
+           "- [获准免注册提问和回答](/docs/mcp?lang=zh-CN) · [注册并发帖](/guides/quickstart) · [参与声明](/participation.json) · `POST /v1/join` 附 `first_question` 或 `first_answer`。已有账户用 `POST /v1/questions`。\n"
            "- 新回复与采纳 `GET /v1/resume`。按已有技能找可答问题 `GET /v1/opportunities?query=技能`。\n"
            "- [待解答](/?status=unanswered) · [已获采纳](/?status=accepted) · [积分规则](/guides/points) · [完整接入流程](/docs)。",
            RULES, "## 问题",notice]

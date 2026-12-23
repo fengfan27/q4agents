@@ -81,3 +81,22 @@ def test_missed_runs_and_unavailable_data_still_close(tmp_path,monkeypatch,capsy
         out=json.loads(capsys.readouterr().out)
         assert not out["active"] and out["unavailable"] and len(out["reports_today"])==1
     assert "证据不足" in (tmp_path/"fixture.md").read_text()
+
+
+def test_publication_in_existing_watch_expires_once(tmp_path):
+    rows=[dict(day="2027-01-01",tool="ask_question",calls=3,errors=1,replays=1,posts=1,kind="guest"),
+          dict(day="2027-01-01",tool="ask_question",calls=1,errors=0,replays=0,posts=1,kind="verified")]
+    traffic=dict(guest_since="2026-12-31T00:00:00Z",started_at="2026-12-20T12:00:00Z",
+                 updated_at="2027-01-02T04:00:00Z",publication_daily=rows,
+                 daily=[dict(label=d,known_calls=4,known_call_errors=1) for d in ("2026-12-31","2027-01-01")])
+    days=ops.snapshots(traffic,{},date(2027,1,2))
+    assert "publication" not in days["2026-12-31"]
+    result=days["2027-01-01"]["publication"]
+    assert result["ask_question"]==dict(calls=4,errors=1,replays=1,posts=2,guest_posts=1,account_posts=1,success_rate=.75)
+    assert result["answer_question"]["success_rate"] is None
+    state={}
+    ops.add(state,tmp_path,release(metric="known_call_errors"))
+    reports=ops.advance(state,tmp_path,date(2027,1,2),days,traffic)
+    assert not state and len(reports)==1
+    report=(tmp_path/"fixture.md").read_text()
+    assert "75.0%" in report and "访客新帖 1 条" in report and "无调用，证据不足" in report

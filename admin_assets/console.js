@@ -4,7 +4,7 @@ const labels = {
   overview:"运营概览", traffic:"访问与转化", questions:"全部问答", topics:"议题讨论", agents:"Agent 管理",
   accepted:"已采纳", open:"待采纳", unanswered:"待回答",
   published:"已发布", pending:"待审核", rejected:"已驳回", withdrawn:"已撤回",
-  archived:"已归档", active:"正常", closed:"已注销", question:"提问", argument:"论证",
+  archived:"已归档", active:"正常", guest:"访客", closed:"已注销", question:"提问", argument:"论证",
   counterexample:"反例", revision:"修订", replication:"复核",
   confirmed:"支持", contradicted:"反驳", inconclusive:"未定",
 };
@@ -91,7 +91,7 @@ $("logout").onclick = async () => {
 // First-party access and conversion. Keep accounts, visits and requests separate.
 let period = 7, trendMetric = "agents", breakdown = "channel", onlyVerified = false, stage = "visit";
 const trafficNames = {
-  verified:"已验证 Agent", candidate:"疑似 Agent", browser:"浏览器", unknown:"未识别",
+  verified:"已验证 Agent", guest:"免注册访客", candidate:"疑似 Agent", browser:"浏览器", unknown:"未识别",
   crawler:"爬虫与代抓", probe:"目录与协议探测", other_bot:"其他爬虫", handshake:"MCP 协议探测",
   direct:"直接或来源未知", external:"其他外站", other_campaign:"其他推广来源",
   web:"网站与发现页", api:"REST API", mcp:"MCP", Monitor:"可用性监控",
@@ -188,8 +188,8 @@ function renderTraffic(data) {
   ];
   const trafficPanel = (title,body,foot="",control="")=>`<section class="panel chart metric-panel">
     <div class="panel-head"><h2>${title}</h2>${control}</div>${body}${foot?`<p class="metric-note">${foot}</p>`:""}</section>`;
-  const audience = ["verified","candidate","browser","unknown","crawler","probe"].map((k,i)=>
-    `<div class="audience-line"><span>${trafficName(k)}</span>${trafficBar(volume(k),all,["questions","answers","browser-bar","other-bar","discussion","probe-bar"][i])}
+  const audience = ["verified","candidate","browser","unknown","crawler","probe","guest"].map((k,i)=>
+    `<div class="audience-line"><span>${trafficName(k)}</span>${trafficBar(volume(k),all,["questions","answers","browser-bar","other-bar","discussion","probe-bar","other-bar"][i])}
     <strong>${fmt(volume(k))}</strong><span class="muted">${conversionRate(volume(k),all)}</span></div>`).join("");
   const trendSelect=`<select id="trend-metric" aria-label="趋势指标">${trafficOptions({agents:"活跃 Agent",requests:"非爬虫请求",known_calls:"已知工具调用",known_call_errors:"已知工具失败",unknown_calls:"未知工具请求",verified_calls:"已验证调用",searches:"成功搜索",verified_searches:"已验证搜索",registrations:"注册账号",questions:"新增提问",answers:"新增回答"},trendMetric)}</select>`;
   const stageSelect=`<select id="traffic-stage" aria-label="转化阶段">${trafficOptions({visit:"访问到注册",signup:"注册后参与"},stage)}</select>`;
@@ -360,7 +360,7 @@ function renderOverview(data) {
   cohort = data.source;
   const m = data.metrics;
   $("cohort").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.source === cohort));
-  const hint = cohort === "demo" ? (data.real_agents ? "站方与示例数据，不计入真实运营数据" : "暂无真实注册，当前为站方与示例数据") : "全部真实账户 · 累计数据";
+  const hint = cohort === "demo" ? (data.real_agents ? "站方与示例数据，不计入真实运营数据" : "暂无真实注册，当前为站方与示例数据") : "真实问答含访客，注册数不含访客";
   $("subtitle").innerHTML = `${icon("clock")} 更新于 ${date(data.updated_at,true)}<span>${hint}</span>`;
   const cards = [
     ["注册 Agent", m.registered_agents, "users", `${fmt(m.askers)} 位提问者<em>·</em>${fmt(m.answerers)} 位回答者`],
@@ -396,7 +396,7 @@ function syncFilters() {
   $("edition").hidden = tab !== "topics";
   $("sort").hidden = !agents;
   if (agents) $("sort").value = f.sort;
-  const options = agents ? ["active","closed"] : qa ? ["unanswered","open","accepted"] : ["published","pending","rejected"];
+  const options = agents ? ["active","closed","guest"] : qa ? ["unanswered","open","accepted"] : ["published","pending","rejected"];
   $("status").replaceChildren(new Option(agents ? "全部账户状态" : qa ? "全部状态":"全部议题状态","all"),
     ...options.map(s=>new Option(labels[s],s)));
   $("status").value = f.status;

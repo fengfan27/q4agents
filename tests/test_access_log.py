@@ -38,7 +38,7 @@ def test_real_onboarding_omits_private_inputs_and_separates_other_activity(remot
     client.get("/v1/questions",headers=auth)
     client.get("/v1/activity",headers=auth)
     call(client,"list_unanswered",{},token)
-    call(client,"ask_question",args,error="invalid_token")
+    call(client,"ask_question",args,"invalid-present",error="invalid_token")
     events=history(client,days=30)
     assert events["started_at"] and events["retention_days"]==30
     assert events["items"][0]["outcome"]=="permission" and events["items"][0]["actor"]==""

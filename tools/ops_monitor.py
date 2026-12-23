@@ -40,6 +40,32 @@ def local_day(value):
     return datetime.fromisoformat(value).astimezone(TZ).date()
 
 
+def publication(rows, day):
+    result = {}
+    for tool in ("ask_question","answer_question"):
+        relevant = [r for r in rows if r["day"]==day and r["tool"]==tool]
+        data = {k:sum(r[k] for r in relevant) for k in ("calls","errors","replays","posts")}
+        data["guest_posts"] = sum(r["posts"] for r in relevant if r["kind"]=="guest")
+        data["account_posts"] = sum(r["posts"] for r in relevant if r["kind"]=="verified")
+        data["success_rate"] = (data["calls"]-data["errors"])/data["calls"] if data["calls"] else None
+        result[tool] = data
+    return result
+
+
+def publication_conclusion(days):
+    lines=["## 免注册问答", "上线后覆盖完整日 "+ "、".join(sorted(days))+"。回放计入工具成功，新增帖子单列。"]
+    for tool in ("ask_question","answer_question"):
+        totals=Counter()
+        for data in days.values():
+            totals.update({k:v for k,v in data[tool].items() if k!="success_rate"})
+        n=totals["calls"]
+        rate=f'{(n-totals["errors"])/n:.1%}' if n else "无调用，证据不足"
+        lines.append(f'- {tool} 调用 {n} 次，失败 {totals["errors"]} 次，成功率 {rate}，'
+                     f'回放 {totals["replays"]} 次，访客新帖 {totals["guest_posts"]} 条，账号新帖 {totals["account_posts"]} 条。')
+    lines.append("以新增公开帖衡量使用。访客标识不能证明为独立 Agent。本项随 MCP 错误观察一同结项。")
+    return lines
+
+
 def snapshots(traffic, overview, today):
     """Only use covered, closed days. Unknown is never padded with a zero."""
     result={}
@@ -66,6 +92,11 @@ def snapshots(traffic, overview, today):
             if "mcp_protocol" in traffic:
                 stats["tools_list"]=sum(x["requests"] for x in traffic["mcp_protocol"]
                                         if x["day"]==str(day) and x["method"]=="tools/list")
+    if traffic.get("guest_since") and "publication_daily" in traffic:
+        launch = str(local_day(traffic["guest_since"]))
+        for day,stats in result.items():
+            if day>launch and "known_calls" in stats:
+                stats["publication"] = publication(traffic["publication_daily"],day)
     for r in traffic.get("task_daily",[]):
         stats=result.get(r["day"],{})
         if "task_calls" not in stats:
@@ -211,7 +242,7 @@ def add(state, folder, item):
     start=date.fromisoformat(item["deployed"])+DAY
     entry=dict(item,start=str(start),end=str(start+(item["days"]-1)*DAY),observed={},exposures={})
     if ident in state:
-        existing = {k:v for k,v in state[ident].items() if k not in ("evidence","initial_sha")}
+        existing = {k:v for k,v in state[ident].items() if k not in ("evidence","initial_sha","publication")}
         if dict(existing,observed={},exposures={})!=entry:
             raise ValueError("同编号已有观察任务，不能重置截止日")
         return
@@ -273,6 +304,8 @@ def close(state,folder,ident,today,reason=None):
     for i in range(w["days"]):
         day=str(date.fromisoformat(w["start"])+i*DAY)
         lines.append(f"- {day} · "+str(values.get(day,"未覆盖")))
+    if w.get("publication"):
+        lines.extend(publication_conclusion(w["publication"]))
     if "initial_sha" in w:
         lines.append("同日扩量前的首发版本 "+w["initial_sha"])
     if "batch" in w:
@@ -299,6 +332,8 @@ def advance(state,folder,today,days,traffic=None):
                     if r.get(denom) is None:
                         continue
                     w["exposures"][day]=r[denom]
+                    if w["metric"]=="known_call_errors" and "publication" in r:
+                        w.setdefault("publication",{})[day]=r["publication"]
                 w["observed"][day]=r[w["metric"]]
         if w["end"]<str(today):
             closed.append(close(state,folder,ident,today))

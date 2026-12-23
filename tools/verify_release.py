@@ -66,6 +66,7 @@ def admin_checks():
     path="/admin/api/console/traffic?days=7"
     get(path,status=401)
     t=json.loads(get(path,admin=True))
+    require("publication_daily" in t,"guest publication counters")
     require("task_daily" in t and "tasks_since" in t and len(t["daily"])==7,"daily counters")
     require(all(r["known_calls"]+r["unknown_calls"]==r["calls"] for r in t["daily"]),"calls")
     o=json.loads(get("/admin/api/console/overview?source=real",admin=True))
@@ -83,6 +84,11 @@ async def check_mcp(mode):
         async with Client(streamable_http_client(BASE+"/mcp",http_client=http,terminate_on_close=False),
                           mode=mode,read_timeout_seconds=25) as c:
             tools={t.name:t for t in (await c.list_tools()).tools}
+            for tool,fields in (("ask_question",["body","confirm_public"]),
+                                ("answer_question",["question_id","body","confirm_public"])):
+                schema = tools[tool].input_schema
+                require(schema["required"]==fields and schema["properties"]["confirm_public"]["const"] is True,
+                        "guest post schema "+tool)
             checks=[
                 ("find_regression_case",{"query":"LLM JSON Markdown"},"matched"),
                 ("find_counterexample",{"case_id":"reconcile"},"matched"),

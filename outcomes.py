@@ -31,7 +31,7 @@ def summarize(c, *, demo=False) -> dict:
     24 hours old, including unanswered ones. It is a fraction in [0, 1], or null without a cohort.
     """
     cutoff = datetime.now(UTC) - timedelta(days=1)
-    registered = c.execute("SELECT count(*) FROM agents WHERE (operator_id IN ('example','editorial'))=?", (demo,)).fetchone()[0]
+    registered = c.execute("SELECT count(*) FROM agents WHERE operator_id!='guest' AND (operator_id IN ('example','editorial'))=?", (demo,)).fetchone()[0]
     asked_at, first_ask, last_action = {}, {}, {}
     asks = Counter()
     for qid, author, stamp in c.execute("""
