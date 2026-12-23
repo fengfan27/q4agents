@@ -510,3 +510,88 @@ def utf8_stream(chunks):
 def regex_groups(text):
     import re
     return [m.group(0) for m in re.finditer(r"\b(INV|PO)-([0-9]+)\b", text)]
+
+
+def union_all(data):
+    import sqlite3
+    a, b = data
+    db = sqlite3.connect(":memory:")
+    try:
+        for name, values in (("a", a), ("b", b)):
+            db.execute(f"CREATE TABLE {name}(v INTEGER)")
+            db.executemany(f"INSERT INTO {name} VALUES(?)", [(v,) for v in values])
+        return [v for v, in db.execute("SELECT v FROM a UNION ALL SELECT v FROM b ORDER BY v")]
+    finally:
+        db.close()
+
+
+def like_literal(data):
+    import sqlite3
+    prefix, labels = data
+    pattern = prefix.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+    db = sqlite3.connect(":memory:")
+    try:
+        return [label for label in labels
+                if db.execute("SELECT ? LIKE ? ESCAPE '!'", (label, pattern)).fetchone()[0]]
+    finally:
+        db.close()
+
+
+def group_runs(rows):
+    buckets = {}
+    for key, value in rows:
+        buckets.setdefault(key, []).append(value)
+    return [[k, vs] for k, vs in buckets.items()]
+
+
+def unique_order(items):
+    return list(dict.fromkeys(items))
+
+
+def decimal_tie(text):
+    from decimal import Decimal, ROUND_HALF_UP, localcontext
+    with localcontext() as ctx:
+        ctx.prec = 32
+        result = Decimal(text).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return format(result if result else abs(result), ".2f")
+
+
+def elapsed_seconds(data):
+    from datetime import datetime
+    start, end = map(datetime.fromisoformat, data)
+    return int((end - start).total_seconds())
+
+
+def leap_parse(text):
+    import re
+    from datetime import datetime
+    if not re.fullmatch(r"[0-9]{2}/[0-9]{2}", text):
+        return None
+    try:
+        d = datetime.strptime("2000/" + text, "%Y/%m/%d")
+    except ValueError:
+        return None
+    return [d.month, d.day]
+
+
+def html_entities(text):
+    from html import unescape
+    return unescape(text)
+
+
+def file_ext(name):
+    from posixpath import splitext
+    return list(splitext(name))
+
+
+def lookup_exact(data):
+    key, rows = data
+    return next((value for k, value in rows if k == key), None)
+
+
+def excel_phantom(serial):
+    from datetime import date, timedelta
+    if type(serial) is not int or not 1 <= serial <= 366 or serial == 60:
+        return None
+    days = serial - 1 if serial < 60 else serial - 2
+    return (date(1900, 1, 1) + timedelta(days=days)).isoformat()

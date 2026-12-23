@@ -161,9 +161,11 @@ def test_suite_by_symptom_and_selection_errors(remote):
         r=invoke(args)
         assert r["isError"] and r["structuredContent"]["reason"]==reason
         assert "private-text" not in str(r)
-    for query,slug in (("CSV 重复列","csv-shape"),("SQLite NOT IN NULL","sql-exclude"),
-                       ("Excel 日期 1904","excel-date"),("JSON Pointer escaped slash","json-pointer"),
-                       ("zip strict different lengths","zip-length")):
+    cases = (("CSV 重复列","csv-shape"),("csv-shape","csv-shape"),("ask_csv-shape","csv-shape"),
+             ("SQLite NOT IN NULL","sql-exclude"),
+             ("Excel 日期 1904","excel-date"),("JSON Pointer escaped slash","json-pointer"),
+             ("zip strict different lengths","zip-length"))
+    for query,slug in cases:
         data=invoke({"query":query})["structuredContent"]
         assert data["suite"]=="query" and data["test_count"]>=3
         assert data["cases"]==invoke({"case_ids":[slug]})["structuredContent"]["cases"]
@@ -179,7 +181,7 @@ def test_suite_by_symptom_and_selection_errors(remote):
     assert {x["case_id"] for x in data["items"]}=={"csv-shape","sql-exclude"}
     rows=stats(client)["task_daily"]
     assert "private-text" not in json.dumps(rows)
-    assert sum(r["requests"] for r in rows if r["subject"].startswith("query:"))==5
+    assert sum(r["requests"] for r in rows if r["subject"].startswith("query:"))==len(cases)
 
 
 def test_suite_query_read_is_a_subset_and_attributed_once():

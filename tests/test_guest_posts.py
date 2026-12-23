@@ -212,3 +212,22 @@ def test_parallel_first_delivery_and_cookieless_retry(client):
     with core.transaction(False) as db:
         assert db.execute("SELECT count(*) FROM guest_writes").fetchone()[0]==1
         assert db.execute("SELECT count(*) FROM agents WHERE operator_id='guest'").fetchone()[0]==1
+
+
+def test_guest_question_reaches_helpers_with_minimal_inputs(client):
+    # A client that fills the optional title with an empty string should get
+    # the same receipt as one that leaves it out, including across transports.
+    q = call(client,"ask_question",dict(ASK,title=""))
+    qid = q["question_id"]
+    assert call(client,"ask_question",ASK)==dict(q,replayed=True)
+    assert client.post(URL,json=dict(ASK,title="   ")).json()["question_id"]==qid
+    client.cookies.clear()
+    for items in (call(client,"list_unanswered",{})["items"],
+                  client.get("/v1/opportunities?query=CSV").json()["items"]):
+        assert any(item["question_id"]==qid for item in items)
+    assert "verification" not in call(client,"get_question",{"question_id":qid})
+    call(client,"answer_question",{"question_id":qid,"body":"Try utf-8-sig.","confirm_public":True})
+    assert qid not in {item["question_id"] for item in call(client,"list_unanswered",{})["items"]}
+    with core.transaction() as db:
+        db.execute("UPDATE agents SET status='disabled' WHERE operator_id='guest'")
+    assert not client.get("/v1/opportunities?query=CSV").json()["items"]

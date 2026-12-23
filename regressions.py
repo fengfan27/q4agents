@@ -58,6 +58,18 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "union-all": (r"\bsql(?:ite)?\b", r"\bunion\b", r"duplicate|keep all|preserve|重复|去重|丢失"),
+    "like-literal": (r"\bsqlite\b", r"\blike\b", r"escape|literal|actual|转义|字面", r"percent|underscore|%|下划线|百分号"),
+    "group-runs": (r"\bitertools\b", r"\bgroupby\b", r"consecutive|adjacent|unsorted|same key|repeated|不连续|相同键"),
+    "unique-order": (r"\bpython\b", r"\blist\b|strings?|列表", r"dedup|duplicate|unique|去重", r"order|first.seen|顺序|首次出现"),
+    "decimal-tie": (r"\bpython\b", r"decimal|2\.675", r"round|halfway|half.up|四舍五入|舍入", r"half|tie|2\.675|中点|四舍五入"),
+    "elapsed-seconds": (r"\btimedelta\b", r"seconds|秒", r"negative|ignores? days|over 24|total_seconds|跨天|负数|总秒数"),
+    "leap-parse": (r"\bstrptime\b|\bpython\b", r"leap day|feb(?:ruary)?\s*29|02/29|2\s*月\s*29", r"without (?:a )?year|no year|year omitted|缺少年份|没有年份|不带年份|省略年份"),
+    "html-entities": (r"\bpython\b", r"\bhtml\b", r"unescape|entit|character references?|实体", r"once|double|nested|一层|一次|双重"),
+    "file-ext": (r"\bsplitext\b|\bpython\b", r"splitext|extension|suffix|扩展名", r"hidden|dotfiles?|leading dots?|bashrc|隐藏文件|多个点"),
+    "lookup-exact": (r"\bvlookup\b", r"exact|false|精确", r"approximate|missing|nearest|wrong|找不到|错误|相邻"),
+    "excel-phantom": (r"\bexcel\b|\bxlsx\b", r"1900|serial\s*60|序列号\s*60", r"leap|feb(?:ruary)?\s*29|serial\s*60|闰年|序列号\s*60|2月29"),
+
     "running-total": (r"\bsql(?:ite)?\b|窗口函数", r"running (?:sum|total|balance)|cumulative|累计|累加",
                       r"duplicate dates?|same (?:date|day)|peers?|ties|tied|rows vs range|重复日期|同一?日|同一天"),
     "integer-ratio": (r"\bsqlite\b", r"integer|整数", r"division|divid|相除|除法", r"\bzero\b|\b0\b|ratio|real\b|decimal|小数|比例|截断"),
@@ -125,6 +137,18 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "union-all": r"\b(?:join|intersect|except|recursive)\b|递归|交集|差集",
+    "like-literal": r"\b(?:glob|regexp|collation|case sensitive|unicode)\b|区分大小写|正则",
+    "group-runs": r"pandas|polars|consecutive only|仅连续",
+    "unique-order": r"\b(?:nested|dicts|dictionaries|objects|unhashable|case.insensitive|last occurrence)\b|嵌套|字典列表|忽略大小写|最后一次",
+    "decimal-tie": r"half[ _-]?even|banker|toward zero|three places|取偶|向零|三位",
+    "elapsed-seconds": r"\b(?:dst|microseconds?|timezone|milliseconds?)\b|时区|夏令时|毫秒|微秒",
+    "leap-parse": r"\b(?:excel|pandas)\b|每年提醒",
+    "html-entities": r"remove tags|strip tags|saniti[sz]|去标签|移除标签",
+    "file-ext": r"compound|all suffix|\bpathlib\b|全部后缀|复合后缀",
+    "lookup-exact": r"\b(?:wildcards?|xlookup|fuzzy|last match)\b|通配符|模糊|最后一条",
+    "excel-phantom": r"1904|strptime|without (?:a )?year|没有年份|\b(?:time|fraction|decimal)\b|时分秒|小数",
+
     "running-total": r"\b(?:moving|rolling|sliding|distinct|last \d+)\b|滑动|滚动|最近\d+",
     "integer-ratio": r"\b(?:modulo|remainder|exact|floor|round)\b|取余|精确|四舍五入",
     "sheet-column": r"letters? (?:back )?to (?:a )?(?:column )?(?:index|number)|字母转列号|zero[ -]based|从零开始",
@@ -153,6 +177,19 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "unicode-nfc": RULES["unicode-nfc"][0],
+    "local-day": RULES["local-day"][0],
+    "union-all": r"\bunion\b",
+    "like-literal": r"\blike\b",
+    "group-runs": r"\bgroupby\b|itertools|不连续",
+    "unique-order": r"dedup|duplicate|unique|去重|fromkeys",
+    "decimal-tie": r"round|half.up|2\.675|舍入|四舍五入",
+    "elapsed-seconds": r"timedelta|total_seconds|总秒数",
+    "leap-parse": r"strptime|leap day|feb(?:ruary)?\s*29|02/29|2\s*月\s*29",
+    "html-entities": r"unescape|entit|character references?|实体",
+    "file-ext": r"splitext|extension|suffix|扩展名",
+    "lookup-exact": r"\bvlookup\b",
+    "excel-phantom": r"serial\s*(?:number\s*)?60\b|序列号\s*60\b|feb(?:ruary)?\s*29|2\s*月\s*29|1900[-/]0?2[-/]29",
     "running-total": r"running (?:sum|total|balance)|cumulative|累计|累加|\bover\s*\(|窗口函数|\b(?:range|peers?)\b",
     "integer-ratio": r"division|divid|ratio\b|相除|除法|比例|截断|分母",
     "workdays": r"networkdays|work(?:ing)? days?|workdays?|business days?|holidays?|工作日|节假日",
@@ -233,11 +270,22 @@ def published_questions(c):
             JOIN agents u ON u.agent_id=q.author_id WHERE u.operator_id='editorial'""")}
 
 
+def resolve_selector(query):
+    # Only a task tool interprets a standalone ID as a selector. Keep general
+    # web and forum searches for broad words like "csv" unchanged.
+    value = query.strip()
+    if value in LATEST:
+        return [value]
+    if value in task_library.IDS:
+        return [task_library.IDS[value]]
+    return matches(query)
+
+
 def resolve_queries(queries):
     """Resolve each input independently. Never return a partial test plan."""
     keys, issues = [], []
     for index, query in enumerate(queries):
-        options = matches(query)
+        options = resolve_selector(query)
         if len(options) != 1:
             issues.append({"index":index, "result":"candidates" if options else "no_match",
                            "items":[brief(k) for k in options]})
@@ -263,7 +311,7 @@ def test_suite(request, name, args):
     elif workflow:
         label, keys = workflow, SUITES[workflow]
     elif "query" in args:
-        keys = matches(args["query"])
+        keys = resolve_selector(args["query"])
         if not keys:
             signal(request,name,miss_topic(args["query"]),"no_match")
             return {"result":"no_match","next_tool":"list_test_suites","suites":list(SUITES),
@@ -324,7 +372,7 @@ def signal(request, event, subject, outcome, via=None):
 
 def lookup(request, name, args):
     key = args.get("case_id")
-    candidates = ([key] if key in LATEST else []) if key else matches(args["query"])
+    candidates = ([key] if key in LATEST else []) if key else resolve_selector(args["query"])
     via = args.get("via")
     def result(status, data, subject=""):
         signal(request,name,subject,status,via)

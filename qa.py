@@ -297,7 +297,8 @@ def submit(request, c, payload, question_id=None):
 
     asking = question_id is None
     schema = "NewQuestion" if asking else "NewAnswer"
-    if asking and explicit and "title" not in payload and isinstance(payload.get("body"),str):
+    title = payload.get("title", "")
+    if asking and explicit and isinstance(title,str) and not title.strip() and isinstance(payload.get("body"),str):
         text = payload["body"].strip()
         payload = dict(payload, title=text.splitlines()[0][:200].rstrip() if text else "")
     keys = request.headers.getlist("idempotency-key")

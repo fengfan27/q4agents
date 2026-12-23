@@ -71,7 +71,8 @@ def test_known_failure_categories_and_privacy(client):
     assert "private-example" not in json.dumps(data) and "unknown-key-value" not in json.dumps(data)
     assert sum(r["requests"] for r in rows if r["event"]=="mcp_failure" and r["subject"]=="search")==3
     assert any(r["outcome"]=="permission" and r["subject"]=="ask_question" for r in rows)
-    assert sum(r["requests"] for r in rows if r["outcome"]=="error" and r["subject"]=="invalid-selection")==2
+    assert {r["subject"]:r["requests"] for r in rows if r["outcome"]=="error"
+            and r["subject"].startswith("invalid-selection")}=={"invalid-selection-missing":1,"invalid-selection-conflict":1}
     assert data["total"]["known_call_errors"]==len(examples)+1 and not data["total"]["questions"]
 
 
@@ -89,3 +90,37 @@ def test_control_tasks_do_not_cross_match(remote):
                   ("UTC offset in milliseconds Unix timestamp","epoch-unit")]:
         assert matches(q)==[key]
         assert call(client,"search",{"query":q})["items"][0]["question_id"]=="ask_"+key
+
+
+def test_one_query_and_safe_selector_repairs(remote):
+    client,_=remote
+    publish(client)
+    symptom="Python CSV duplicate headers DictReader"
+    slug="csv-shape"
+    for name in ("find_regression_case","find_verified_solution","find_counterexample","find_similar_failure"):
+        original=call(client,name,{"case_id":slug})
+        for args in ({"query":symptom},{"query":slug},{"query":"ask_"+slug},{"query":symptom,"case_id":slug}):
+            assert call(client,name,args)==original
+        for args,issue,op in (({},"missing","add_one"),({"query":symptom,"case_id":"retry"},"conflict","keep_one"),
+                              ({"case_id":slug,"query":"unknown private-example"},"conflict","keep_one")):
+            error=call(client,name,args,error="invalid_arguments")
+            assert error["selector_issue"]==issue and error["repair"]=={"operation":op,"options":["query","case_id"]}
+            assert "private-example" not in str(error) and "next_call" not in error
+        call(client,name,{"query":symptom,"case_id":slug,"via":"other"},error="invalid_arguments")
+
+
+def test_verified_follow_up_only_for_visible_curated_material(remote):
+    client,_=remote
+    publish(client)
+    key="excel-date"
+    hit=call(client,"search",{"query":"1900 date system","limit":1})["items"][0]
+    assert hit["question_id"]=="ask_"+key
+    detail=call(client,"get_question",{"question_id":hit["question_id"]})
+    assert "verification" not in call(client,"get_question",{"question_id":hit["question_id"],"offset":5})
+    assert not any(r["event"]=="find_regression_case" for r in stats(client)["task_daily"])
+    meta=hit["verification"]
+    assert meta==detail["verification"]
+    assert meta["next_call"]=={"name":"find_regression_case","arguments":{"case_id":key}}
+    data=call(client,**meta["next_call"])
+    assert data["scope"]==meta["scope"] and len(data["tests"])==meta["test_count"]
+    assert sum(r["requests"] for r in stats(client)["task_daily"] if r["event"]=="find_regression_case")==1

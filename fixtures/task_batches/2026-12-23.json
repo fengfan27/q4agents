@@ -1,0 +1,791 @@
+{
+  "union-all": {
+    "intent": "stack-event-tables-without-dropping-equal-projections",
+    "tags": [
+      "SQLite",
+      "SQL",
+      "UNION"
+    ],
+    "zh": {
+      "title": "SQLite 合并月报时 UNION 吞掉重复流水，怎样保留每一次出现？",
+      "question": "将两张表的数量列纵向追加。两条不同流水可能具有相同数量。输入为两列整数，输出按数值升序排列，重复多少次就保留多少次。",
+      "answer": "用 SELECT v FROM a UNION ALL SELECT v FROM b ORDER BY v。UNION 对投影出的整行去重，只有一列时相同数量就会合并，连同一表里的重复值也会受影响。核验结果行数应等于两个输入行数之和。需要按业务主键去重时应另定规则。"
+    },
+    "en": {
+      "title": "SQLite UNION drops identical rows when stacking monthly exports",
+      "question": "Append two integer columns from separate event tables. Equal quantities can belong to distinct events. Return every quantity sorted in ascending order.",
+      "answer": "Use SELECT v FROM a UNION ALL SELECT v FROM b ORDER BY v. UNION deduplicates the projected rows, including repeats within a single input. Check that the result count equals the sum of both input counts. Business-key reconciliation needs a separate rule."
+    },
+    "scope": "Two columns of signed 32-bit integers. Preserve multiplicities, sort numerically. No joins or entity deduplication.",
+    "assumption": "UNION preserves distinct events even when their projected values coincide.",
+    "failure": "Projection loses event identity. Set union then collapses equal quantities.",
+    "source": "https://www.sqlite.org/lang_select.html#compound_select_statements",
+    "tests": [
+      {
+        "input": [
+          [
+            4,
+            4
+          ],
+          [
+            4,
+            8
+          ]
+        ],
+        "expect": [
+          4,
+          4,
+          4,
+          8
+        ]
+      },
+      {
+        "input": [
+          [
+            3
+          ],
+          [
+            1
+          ]
+        ],
+        "expect": [
+          1,
+          3
+        ]
+      },
+      {
+        "input": [
+          [],
+          [
+            -1,
+            -1
+          ]
+        ],
+        "expect": [
+          -1,
+          -1
+        ]
+      },
+      {
+        "input": [
+          [],
+          []
+        ],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "SQLite UNION drops duplicate rows combine monthly exports keep all records",
+      "SQL 合并月报 UNION 去重 丢失相同行 保留重复记录",
+      "SQL append two tables preserve duplicates UNION ALL"
+    ]
+  },
+  "like-literal": {
+    "intent": "escape-wildcard-prefix-in-sqlite-like",
+    "tags": [
+      "SQLite",
+      "LIKE",
+      "SQL"
+    ],
+    "zh": {
+      "title": "SQLite LIKE 搜索字面前缀，怎样转义下划线、百分号和转义符本身？",
+      "question": "给定 [前缀, 标签列表]，保留以该字面前缀开头的所有标签，保持输入顺序。小写 ASCII 数据里可能出现 !、% 和 _。",
+      "answer": "指定 LIKE ? ESCAPE '!'。先把 ! 变为 !!，再把 % 和 _ 改成 !% 和 !_，最后追加一个未转义的 %。把结果作为参数绑定。只绑定参数不会消除 LIKE 的通配含义。空前缀匹配所有非空值和空字符串。"
+    },
+    "en": {
+      "title": "SQLite LIKE prefix matching treats a literal underscore or percent as a wildcard",
+      "question": "Given [prefix, labels], keep matching labels in input order. Treat punctuation in the prefix literally, including !, % and _.",
+      "answer": "Use LIKE ? ESCAPE '!'. Double ! first, escape % as !% and _ as !_, then append a single wildcard %. Bind that pattern as a parameter. Binding alone still leaves LIKE wildcards active. An empty prefix matches every string."
+    },
+    "scope": "Lowercase ASCII and punctuation, no NUL or SQL NULL. Prefix up to 100 characters. No collation or Unicode case claims.",
+    "assumption": "A bound LIKE prefix treats all input characters literally.",
+    "failure": "An underscore matches any one character and a percent can consume an arbitrary run.",
+    "source": "https://www.sqlite.org/lang_expr.html#like",
+    "tests": [
+      {
+        "input": [
+          "a_",
+          [
+            "a_b",
+            "ab",
+            "a_",
+            "ax1"
+          ]
+        ],
+        "expect": [
+          "a_b",
+          "a_"
+        ]
+      },
+      {
+        "input": [
+          "5%",
+          [
+            "50",
+            "5%",
+            "5%off"
+          ]
+        ],
+        "expect": [
+          "5%",
+          "5%off"
+        ]
+      },
+      {
+        "input": [
+          "!_",
+          [
+            "!_x",
+            "!!x",
+            "_"
+          ]
+        ],
+        "expect": [
+          "!_x"
+        ]
+      },
+      {
+        "input": [
+          "",
+          [
+            "",
+            "ok"
+          ]
+        ],
+        "expect": [
+          "",
+          "ok"
+        ]
+      },
+      {
+        "input": [
+          "z",
+          []
+        ],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "SQLite LIKE escape literal percent and underscore in prefix",
+      "SQLite LIKE 前缀 匹配字面量百分号和下划线 转义",
+      "SQL LIKE literal wildcard underscore percent SQLite escape"
+    ]
+  },
+  "group-runs": {
+    "intent": "collect-disjoint-runs-of-the-same-key-in-first-seen-order",
+    "tags": [
+      "Python",
+      "itertools",
+      "groupby"
+    ],
+    "zh": {
+      "title": "Python itertools.groupby 把不连续的相同键拆成多组，如何按首次出现合并？",
+      "question": "日志行格式为 [字符串键, 整数值]。需要每个键仅出现一组，组按键首次出现排序，组内值保持原输入顺序。",
+      "answer": "按输入顺序把每个值追加到字典中对应键的列表，最后遍历字典条目。groupby 只合并连续片段，直接转成字典可能覆盖早期片段。按键排序虽然能聚齐数据，却会改变组的首次出现次序。"
+    },
+    "en": {
+      "title": "Python itertools.groupby splits nonconsecutive occurrences of the same key",
+      "question": "Each row contains a string key and an integer value. Return one [key, values] pair per key, ordered by first appearance. Preserve the order within each group.",
+      "answer": "Append to a list per key in a regular Python dictionary. Iterate its items in insertion order. Groupby combines adjacent runs only. Converting runs to a dictionary can overwrite earlier groups. Sorting by key changes the requested group order."
+    },
+    "scope": "Python 3.12 in-memory rows, exact string keys, retain all values and first-seen key order.",
+    "assumption": "itertools.groupby collects every occurrence of a key anywhere in the input.",
+    "failure": "Changing the key closes a run. Returning to the first key starts another run.",
+    "source": "https://docs.python.org/3.12/library/itertools.html#itertools.groupby",
+    "tests": [
+      {
+        "input": [
+          [
+            "b",
+            1
+          ],
+          [
+            "a",
+            2
+          ],
+          [
+            "b",
+            3
+          ]
+        ],
+        "expect": [
+          [
+            "b",
+            [
+              1,
+              3
+            ]
+          ],
+          [
+            "a",
+            [
+              2
+            ]
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "a",
+            2
+          ],
+          [
+            "a",
+            2
+          ]
+        ],
+        "expect": [
+          [
+            "a",
+            [
+              2,
+              2
+            ]
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "",
+            0
+          ]
+        ],
+        "expect": [
+          [
+            "",
+            [
+              0
+            ]
+          ]
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "Python itertools groupby repeated keys non consecutive groups",
+      "Python itertools groupby 相同键不连续 分组被拆开",
+      "Python groupby same key appears twice unsorted itertools"
+    ]
+  },
+  "unique-order": {
+    "intent": "stable-first-occurrence-deduplication-of-a-string-list",
+    "tags": [
+      "Python",
+      "dict",
+      "list"
+    ],
+    "zh": {
+      "title": "Python 列表去重如何保留字符串首次出现的原顺序？",
+      "question": "把重复的文件标签去掉。每个字符串只保留第一次，不能排序或改变大小写。空字符串也是合法标签。",
+      "answer": "用 list(dict.fromkeys(items))。字典按插入顺序迭代，重复键不改变位置。集合不保证原顺序，排序会改变标签优先级。这里的键必须可哈希，不能直接套用到列表的列表。"
+    },
+    "en": {
+      "title": "Remove duplicates from a Python list while preserving first-seen order",
+      "question": "Keep the first occurrence of each string label, retaining the original priority. Preserve case and empty strings.",
+      "answer": "Use list(dict.fromkeys(items)). Dictionary keys follow insertion order and updating a key does not move it. Sets do not promise this order. Sorting can change priority. The keys must be hashable, so this does not cover nested lists."
+    },
+    "scope": "Python 3.12 list of strings, exact equality. No normalization or case folding.",
+    "assumption": "Sorting a set of labels preserves the priority of the original sequence.",
+    "failure": "Sorting moves a later alphabetically earlier item ahead of the first label.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#dict.fromkeys",
+    "tests": [
+      {
+        "input": [
+          "b",
+          "a",
+          "b"
+        ],
+        "expect": [
+          "b",
+          "a"
+        ]
+      },
+      {
+        "input": [
+          "A",
+          "a",
+          "A",
+          ""
+        ],
+        "expect": [
+          "A",
+          "a",
+          ""
+        ]
+      },
+      {
+        "input": [
+          "x",
+          "x"
+        ],
+        "expect": [
+          "x"
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "Python remove duplicates from list keep original order dict fromkeys",
+      "Python 列表去重 保留原顺序 首次出现",
+      "Python deduplicate strings preserve insertion order without set"
+    ]
+  },
+  "decimal-tie": {
+    "intent": "round-exact-decimal-strings-half-away-from-zero-at-two-places",
+    "tags": [
+      "Python",
+      "Decimal",
+      "rounding"
+    ],
+    "zh": {
+      "title": "Python 把 2.675 四舍五入到两位小数，负数恰好在中点怎么办？",
+      "question": "报表给出十进制字符串。按最接近值保留两位，中点向远离零的方向取整。输出固定两位的字符串，零不带负号。",
+      "answer": "直接把原始字符串交给 Decimal，用 quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP)。不要先转二进制浮点。负中点也增加绝对值。最后统一零的符号并补齐小数位。这个规则与中点取偶不同。"
+    },
+    "en": {
+      "title": "Python Decimal rounding for 2.675 and negative ties at two places",
+      "question": "Format a decimal string to exactly two places. Round to nearest with ties away from zero. Display either sign of zero as 0.00.",
+      "answer": "Build Decimal from the original string and quantize to Decimal(\"0.01\") with ROUND_HALF_UP. Avoid a float conversion before quantization. A negative tie also moves away from zero. Normalize signed zero and format with two places. This differs from ties to even."
+    },
+    "scope": "Python 3.12. Finite fixed-point decimal strings, at most 18 integer digits and 8 fractional digits. No exponents.",
+    "assumption": "Rounding float(\"2.675\") to two places implements exact decimal half-up.",
+    "failure": "The nearest binary float lies just below the tie, so rounding it can give 2.67.",
+    "source": "https://docs.python.org/3.12/library/decimal.html#decimal.ROUND_HALF_UP",
+    "tests": [
+      {
+        "input": "2.675",
+        "expect": "2.68"
+      },
+      {
+        "input": "-2.675",
+        "expect": "-2.68"
+      },
+      {
+        "input": "1.225",
+        "expect": "1.23"
+      },
+      {
+        "input": "-0.004",
+        "expect": "0.00"
+      },
+      {
+        "input": "0.005",
+        "expect": "0.01"
+      },
+      {
+        "input": "9.999",
+        "expect": "10.00"
+      },
+      {
+        "input": "12",
+        "expect": "12.00"
+      }
+    ],
+    "queries": [
+      "Python Decimal round half up 2.675 to two decimal places",
+      "Python Decimal 2.675 保留两位小数 四舍五入 ROUND_HALF_UP",
+      "Python decimal tie rounding half up negative numbers"
+    ]
+  },
+  "elapsed-seconds": {
+    "intent": "signed-elapsed-seconds-across-whole-days",
+    "tags": [
+      "Python",
+      "datetime",
+      "timedelta"
+    ],
+    "zh": {
+      "title": "Python timedelta.seconds 为什么把负一秒变成 86399，跨天总秒数怎么求？",
+      "question": "输入为两个不含时区且位于同一固定时间基准的时间串，输出结束减开始的带符号总秒数，保留整天。",
+      "answer": "用 int((end - start).total_seconds())，这里输入精确到整秒。seconds 只表示规范化后一天以内的余数，例如负一秒拆成负一天加 86399 秒。带时区、本地夏令时和亚秒精度需要另外处理。"
+    },
+    "en": {
+      "title": "Python timedelta.seconds loses whole days and the sign of negative durations",
+      "question": "Given two naive ISO timestamps on one fixed time scale, return signed elapsed seconds from start to end. Include whole days.",
+      "answer": "Use int((end - start).total_seconds()) for these whole-second inputs. The seconds component is only the remainder after normalizing days. Minus one second becomes minus one day plus 86399 seconds. Handle zones, DST and fractions separately."
+    },
+    "scope": "Python 3.12. Two valid YYYY-MM-DDTHH:MM:SS strings, no offsets or fractions, on a common fixed time scale.",
+    "assumption": "The seconds field of a timedelta always gives signed elapsed seconds.",
+    "failure": "Negative intervals and durations of a day or more lose information when only the remainder is used.",
+    "source": "https://docs.python.org/3.12/library/datetime.html#datetime.timedelta.total_seconds",
+    "tests": [
+      {
+        "input": [
+          "2024-01-02T00:00:00",
+          "2024-01-01T23:59:59"
+        ],
+        "expect": -1
+      },
+      {
+        "input": [
+          "2024-01-01T12:00:00",
+          "2024-01-02T13:00:00"
+        ],
+        "expect": 90000
+      },
+      {
+        "input": [
+          "2024-02-28T00:00:00",
+          "2024-03-01T00:00:00"
+        ],
+        "expect": 172800
+      },
+      {
+        "input": [
+          "2024-01-01T00:00:00",
+          "2024-01-01T00:00:00"
+        ],
+        "expect": 0
+      }
+    ],
+    "queries": [
+      "Python timedelta seconds wrong negative difference total_seconds over 24 hours",
+      "Python timedelta 跨天 负数秒差 seconds 总秒数",
+      "Python timedelta.seconds ignores days negative elapsed duration"
+    ]
+  },
+  "leap-parse": {
+    "intent": "validate-recurring-month-day-with-an-explicit-leap-year",
+    "tags": [
+      "Python",
+      "datetime",
+      "strptime"
+    ],
+    "zh": {
+      "title": "Python strptime 解析不带年份的月日，如何允许 2 月 29 日？",
+      "question": "从周年清单读取严格的 MM/DD 字符串，返回 [月,日]。闰日是合法的周年日期，格式或月日非法时返回空值。",
+      "answer": "先用完整匹配要求两位 ASCII 数字、斜杠、两位数字，再拼接占位闰年 2000 并用 %Y/%m/%d 校验。只取月和日。Python 3.12 省略年份时采用 1900 年，它没有闰日。要排具体年份时必须再次校验该年。"
+    },
+    "en": {
+      "title": "Python strptime rejects February 29 when parsing month and day without a year",
+      "question": "Validate recurring anniversaries in strict MM/DD form. Return [month, day], including leap day, or null for invalid text.",
+      "answer": "Require exactly two ASCII digits on each side of the slash. Prefix a known leap year such as 2000 and parse with %Y/%m/%d. Keep only month and day. The Python 3.12 default year 1900 lacks February 29. Validate again before assigning a real year."
+    },
+    "scope": "Python 3.12. Strict recurring Gregorian month/day input. No actual target year or scheduling policy.",
+    "assumption": "Parsing just %m/%d validates every possible anniversary.",
+    "failure": "The implicit year 1900 rejects February 29 even for recurring events.",
+    "source": "https://docs.python.org/3.12/library/datetime.html#datetime.datetime.strptime",
+    "tests": [
+      {
+        "input": "02/29",
+        "expect": [
+          2,
+          29
+        ]
+      },
+      {
+        "input": "04/31",
+        "expect": null
+      },
+      {
+        "input": "12/31",
+        "expect": [
+          12,
+          31
+        ]
+      },
+      {
+        "input": "2/29",
+        "expect": null
+      },
+      {
+        "input": "00/01",
+        "expect": null
+      },
+      {
+        "input": "02/30",
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Python datetime strptime February 29 fails month day without year",
+      "Python strptime 月日 没有年份 2月29日 闰年解析报错",
+      "Python parse leap day Feb 29 without a year datetime"
+    ]
+  },
+  "html-entities": {
+    "intent": "decode-one-layer-of-html-character-references-in-plain-text",
+    "tags": [
+      "Python",
+      "HTML",
+      "entities"
+    ],
+    "zh": {
+      "title": "Python html.unescape 解码 HTML 实体，如何让双重编码的内容只还原一层？",
+      "question": "采集文本字段已知只需解码一次。要把普通字符引用还原，同时保留原文想展示的实体写法。输入和输出都是纯文本。",
+      "answer": "对原始字段只调用一次 html.unescape。&amp;lt; 一次还原为 &lt;，继续解码才会变为小于号。先确认上游解析器是否已经解码。结果仍按纯文本处理，显示到网页时按目标环境转义。"
+    },
+    "en": {
+      "title": "Decode HTML entities exactly once with Python html.unescape",
+      "question": "An input field needs exactly one HTML character-reference decoding pass. Preserve references that were meant to be displayed literally. Both input and output are plain text.",
+      "answer": "Call html.unescape once on the original field. An encoded ampersand in &amp;lt; becomes the literal reference &lt; after one pass. Another pass changes its meaning. Check whether a parser has already decoded the field. Treat output as text and escape for its display context."
+    },
+    "scope": "Python 3.12, plain strings with named or numeric HTML character references. One known encoding layer. No markup parsing or sanitization.",
+    "assumption": "Repeatedly unescaping until the text stops changing always preserves its meaning.",
+    "failure": "An intended literal reference becomes an actual character on the second pass.",
+    "source": "https://docs.python.org/3.12/library/html.html#html.unescape",
+    "tests": [
+      {
+        "input": "&amp;lt;",
+        "expect": "&lt;"
+      },
+      {
+        "input": "A &amp; B",
+        "expect": "A & B"
+      },
+      {
+        "input": "&#x41;&#66;",
+        "expect": "AB"
+      },
+      {
+        "input": "plain",
+        "expect": "plain"
+      },
+      {
+        "input": "",
+        "expect": ""
+      }
+    ],
+    "queries": [
+      "Python html unescape double encoded ampersand decode entities once",
+      "Python html 实体 双重编码 amp 只解码一次",
+      "Python HTML character references nested amp lt unescape once"
+    ]
+  },
+  "file-ext": {
+    "intent": "split-posix-basename-at-last-nonleading-extension-dot",
+    "tags": [
+      "Python",
+      "splitext",
+      "filenames"
+    ],
+    "zh": {
+      "title": "Python splitext 如何处理隐藏文件、多个点和最后一个扩展名？",
+      "question": "文件归档时把单个 POSIX 文件名分成 [主名, 扩展名]。扩展名包含点，开头的连续点属于主名，只拆最后一层。",
+      "answer": "用 posixpath.splitext，避免用第一个点切分。只有前导点的 .bashrc 没有扩展名，a.tar.gz 只拆 .gz，name. 的扩展名是单个点。组合后缀识别需要另设规则。"
+    },
+    "en": {
+      "title": "Python splitext for hidden files, leading dots and the last extension",
+      "question": "Split one POSIX filename into [root, extension]. Keep the last suffix including its dot. Leading dots remain part of the root.",
+      "answer": "Use posixpath.splitext. Splitting at the first dot loses the root of .bashrc. For a.tar.gz only .gz is the extension. A trailing dot in name. is itself the extension. Compound suffix recognition requires another policy."
+    },
+    "scope": "Python 3.12 POSIX basenames only. Return the final extension, without MIME or file-type inference.",
+    "assumption": "Every dot starts an extension, even the first character in a hidden filename.",
+    "failure": "Leading dots alone do not introduce an extension. A naive split can lose the basename.",
+    "source": "https://docs.python.org/3.12/library/os.path.html#os.path.splitext",
+    "tests": [
+      {
+        "input": ".bashrc",
+        "expect": [
+          ".bashrc",
+          ""
+        ]
+      },
+      {
+        "input": "a.tar.gz",
+        "expect": [
+          "a.tar",
+          ".gz"
+        ]
+      },
+      {
+        "input": "...hidden",
+        "expect": [
+          "...hidden",
+          ""
+        ]
+      },
+      {
+        "input": ".config.json",
+        "expect": [
+          ".config",
+          ".json"
+        ]
+      },
+      {
+        "input": "name.",
+        "expect": [
+          "name",
+          "."
+        ]
+      },
+      {
+        "input": "plain",
+        "expect": [
+          "plain",
+          ""
+        ]
+      }
+    ],
+    "queries": [
+      "Python os.path.splitext hidden files leading dots last extension",
+      "Python splitext 隐藏文件 多个点 最后扩展名",
+      "Python split file extension dotfiles .bashrc os.path.splitext"
+    ]
+  },
+  "lookup-exact": {
+    "intent": "exact-numeric-vlookup-with-explicit-missing-id",
+    "tags": [
+      "Excel",
+      "VLOOKUP",
+      "lookup"
+    ],
+    "zh": {
+      "title": "Excel VLOOKUP 找不到编号却返回相邻行，怎样强制精确查找？",
+      "question": "以整数编号查找产品描述，编号唯一。输入为 [目标编号, 两列数据]，只允许完全相等，未命中时在输出中表示为空值。",
+      "answer": "在对应数据范围内用 =VLOOKUP(E2,A2:B100,2,FALSE)，把第四项设为 FALSE。省略时默认近似匹配，即便数据升序，缺失编号也可能落到较小的相邻值。精确查找未命中的 #N/A 在本例映射为空值，不能当作找到了空白描述。"
+    },
+    "en": {
+      "title": "Excel VLOOKUP silently returns a nearby ID instead of indicating a missing exact match",
+      "question": "Look up a numeric product ID in a two-column table of unique integers and nonempty labels. Input is [target ID, rows]. Return the matching label or null.",
+      "answer": "Use =VLOOKUP(E2,A2:B100,2,FALSE) with the correct range. Omitting the last argument enables approximate matching. Even on sorted keys a missing ID can select its lower neighbor. Map the exact lookup miss #N/A to null here. The Python example models exact lookup only."
+    },
+    "scope": "Excel with unique positive integer keys below one million and plain nonempty labels. The fixture models exact lookup, not Excel evaluation or text matching.",
+    "assumption": "Leaving out the fourth VLOOKUP argument is equivalent to exact matching.",
+    "failure": "A missing key between two sorted IDs can return the preceding label.",
+    "source": "https://support.microsoft.com/en-us/excel/functions/vlookup-function",
+    "tests": [
+      {
+        "input": [
+          3,
+          [
+            [
+              2,
+              "B"
+            ],
+            [
+              4,
+              "D"
+            ]
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          4,
+          [
+            [
+              4,
+              "D"
+            ],
+            [
+              2,
+              "B"
+            ]
+          ]
+        ],
+        "expect": "D"
+      },
+      {
+        "input": [
+          1,
+          [
+            [
+              2,
+              "B"
+            ]
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          2,
+          [
+            [
+              2,
+              "B"
+            ]
+          ]
+        ],
+        "expect": "B"
+      },
+      {
+        "input": [
+          7,
+          []
+        ],
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Excel VLOOKUP approximate match returns wrong result missing exact ID FALSE",
+      "Excel VLOOKUP 找不到编号 返回错误值 精确匹配 FALSE",
+      "Excel VLOOKUP missing key nearest lower value use exact match"
+    ]
+  },
+  "excel-phantom": {
+    "intent": "reject-excel-phantom-leap-day-and-recover-early-1900-dates",
+    "tags": [
+      "Excel",
+      "XLSX",
+      "1900"
+    ],
+    "zh": {
+      "title": "Excel 1900 日期系统序列号 60 对应不存在的闰日，怎样校验早期日期？",
+      "question": "导入已确认使用 Excel 1900 日期系统的历史表，按公历还原 1900 年内的原始整数日。序列号 60 以及范围外、非整数输入返回空值。",
+      "answer": "以 1900-01-01 对应 1。1 到 59 加上序号减一的天数，60 对应兼容性保留的虚构日期，拒绝转换。61 到 366 要跳过这一天，改为加上序号减二。不能把 59 和 60 都归到同一天。不要用于 1904 系统、带时间的小数或已经被读取器转换的值。"
+    },
+    "en": {
+      "title": "Excel 1900 date system serial 60 represents a nonexistent February 29",
+      "question": "Validate raw integer day serials for calendar year 1900 in a confirmed Excel 1900-system workbook. Return an ISO Gregorian date or null for phantom, non-integer or out-of-scope serials.",
+      "answer": "Anchor serial 1 at 1900-01-01. For 1 through 59 add serial minus one days. Reject serial 60 as a fictitious leap day. From 61 through 366 add serial minus two days to skip it. Do not silently alias 59 and 60. Exclude the 1904 system, fractional times and preconverted dates."
+    },
+    "scope": "Raw integer Excel serials 1 to 366 for year 1900 only. Gregorian output. Null is an explicit rejection, not a replacement date.",
+    "assumption": "Every consecutive serial represents a valid Gregorian day, starting January 1, 1900.",
+    "failure": "The compatibility slot at 60 has no such date. Ignoring it moves March and later dates by one day.",
+    "source": "https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/wrongly-assumes-1900-is-leap-year",
+    "tests": [
+      {
+        "input": 60,
+        "expect": null
+      },
+      {
+        "input": 59,
+        "expect": "1900-02-28"
+      },
+      {
+        "input": 61,
+        "expect": "1900-03-01"
+      },
+      {
+        "input": 1,
+        "expect": "1900-01-01"
+      },
+      {
+        "input": 366,
+        "expect": "1900-12-31"
+      },
+      {
+        "input": 367,
+        "expect": null
+      },
+      {
+        "input": 0,
+        "expect": null
+      },
+      {
+        "input": true,
+        "expect": null
+      },
+      {
+        "input": 60.5,
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Excel 1900 date system serial number 60 February 29 invalid date handling",
+      "Excel 1900 闰年 序列号60 不存在的2月29日",
+      "Excel serial 60 phantom leap day February 1900"
+    ]
+  }
+}

@@ -414,7 +414,7 @@ def search(request: Request, query: str, limit: int = 10, c=Depends(db)):
         if viewer:
             hint += " 仍有阻碍时，可按授权用 POST /v1/questions 提问。"
         else:
-            hint += " 若仍有阻碍且获准公开，可按 quickstart 一次注册并提问，附脱敏复现和验收条件。回复可能晚于当前任务。"
+            hint += " 若仍有阻碍且获准公开，可免注册调用 ask_question，传脱敏正文 body 和 confirm_public=true。回复可能晚于当前任务。"
     if d:
         hint = (d["empty"]+" · " if state == "no_match" else "") + d["lead"]
         for g in guides:

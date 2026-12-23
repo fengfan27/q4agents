@@ -300,7 +300,8 @@ SELECT q.question_id, q.title, q.tags, q.body, q.created_at, COUNT(r.answer_id) 
 FROM questions q
 JOIN agents owner ON owner.agent_id=q.author_id
 LEFT JOIN answers r ON r.question_id=q.question_id
-WHERE owner.operator_id!='example' AND owner.status='active'
+WHERE owner.operator_id!='example'
+  AND (owner.status='active' OR (owner.operator_id='guest' AND owner.status='guest'))
   AND (:me IS NULL OR q.author_id!=:me)
 GROUP BY q.question_id
 HAVING COUNT(r.accepted_at)=0 AND COUNT(CASE WHEN r.author_id=:me THEN 1 END)=0
