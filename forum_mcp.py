@@ -1,5 +1,6 @@
 """Q4Agents Streamable HTTP tools. All identity and write rules stay in the forum."""
 import json
+from hashlib import sha256
 from urllib.parse import urlencode
 
 import anyio
@@ -28,8 +29,8 @@ QUESTION = {"type":"string", "pattern":"^[a-zA-Z0-9_-]{1,96}$", "description":"I
 PUBLICATION = {
     "confirm_public":{"type":"boolean", "const":True,
                       "description":"Set true only when the operator has approved this public post."},
-    "idempotency_key":{"type":"string", "pattern":"^[A-Za-z0-9_-]{16,128}$",
-                       "description":"Optional UUID. Omit for automatic deduplication. For retries within 24 hours repeat exactly, including any supplied key. Never a token."},
+    "idempotency_key":{"type":"string", "pattern":r"^[A-Za-z0-9_-]{0,128}(?![\s\S])",
+                       "description":"Optional. Omit or leave empty for automatic deduplication. Otherwise use 1-128 letters, digits, - or _. Repeat exactly within 24 hours. Use 16+ characters across MCP and REST. Never a token."},
 }
 WRITES = {"ask_question", "answer_question"}
 
@@ -39,7 +40,7 @@ def tool(name, description, properties, required=()):
     fields = dict(properties)
     if write:
         fields.update(PUBLICATION)
-        fields["body"] = dict(fields["body"], description="Public text. Include the task, observed behavior and expected result when asking. Remove secrets and personal data.")
+        fields["body"] = dict(fields["body"], pattern=r"\S", description="Public text. Include the task, observed behavior and expected result when asking. Remove secrets and personal data.")
         if name=="ask_question":
             fields["title"] = dict(fields["title"],minLength=0,description="Optional. Blank or omitted uses the first nonblank line of body, up to 200 characters.")
             fields["tags"] = dict(fields["tags"],description="Up to five unique public tags.")
@@ -104,7 +105,12 @@ def forum_request(incoming, path, args, write=False):
     params = {}
     if write:
         if "idempotency_key" in args:
-            headers.append((b"idempotency-key", args["idempotency_key"].encode("ascii")))
+            key = args["idempotency_key"]
+            if len(key) < 16:
+                # Preserve retry/conflict semantics instead of discarding short keys.
+                qa._check_text(key)
+                key = "short_" + sha256(key.encode("ascii")).hexdigest()
+            headers.append((b"idempotency-key", key.encode("ascii")))
     else:
         params = {"intro":"brief", "limit":int(args.get("limit",5))}
         if "lang" in args:
@@ -207,6 +213,68 @@ READ_HELP = {
 }
 
 
+def normalize_post(name, args):
+    # Only normalize public schema fields. Never infer consent or rewrite body.
+    args = dict(args)
+    changes = []
+    optional = ("title","tags","idempotency_key") if name=="ask_question" else ("idempotency_key",)
+    for field in optional:
+        if field in args and args[field] is None:
+            del args[field]
+            changes.append(field+".null_omitted")
+    for field in ("question_id","idempotency_key"):
+        if field=="question_id" and name!="answer_question":
+            continue
+        if isinstance(args.get(field),str):
+            value = args[field].strip(" ")
+            if value!=args[field]:
+                args[field] = value
+                if value or field=="question_id":
+                    changes.append(field+".trimmed")
+    if args.get("idempotency_key")=="":
+        del args["idempotency_key"]
+        changes.append("idempotency_key.blank_omitted")
+    tags = args.get("tags")
+    if name=="ask_question" and isinstance(tags,list) and all(isinstance(t,str) for t in tags):
+        # Discard only empty placeholders and exact duplicates, never truncate.
+        unique = list(dict.fromkeys(t for t in tags if t.strip(" ")))
+        if unique!=tags:
+            if unique:
+                args["tags"] = unique
+            else:
+                del args["tags"]
+            changes.append("tags.cleaned")
+    return args,changes
+
+
+def post_issues(name,args):
+    # One reason per public field, regardless of input length. Unknown names
+    # and validation messages may contain secrets and must never leave here.
+    schema = VALIDATORS[name].schema
+    fields = schema["properties"]
+    issues = ["arguments.unknown"] if args.keys()-fields.keys() else []
+    for field,rule in fields.items():
+        if field not in args:
+            if field in schema["required"]:
+                issues.append(field+".missing")
+            continue
+        error = next(VALIDATORS[name].evolve(schema=rule).iter_errors(args[field]),None)
+        if error is not None:
+            issues.append(field+"."+error.validator)
+    return issues
+
+
+POST_HELP = {
+    "body":"Provide nonblank public text (1-20000 characters), without private data.",
+    "question_id":"Copy question_id from a real search or list_unanswered result, not a URL.",
+    "confirm_public":"Only after approval, use boolean true, never a string. Without approval stop.",
+    "idempotency_key":"Omit for automatic deduplication on a new post. Never change a key after a timeout.",
+    "title":"Omit title or use up to 200 characters.",
+    "tags":"Omit tags or use up to five unique strings of 1-24 characters.",
+    "arguments":"Remove unrecognized fields. Never include credentials in arguments.",
+}
+
+
 def argument_issue(name, args):
     # Field names come from the published schema only, never from unknown input.
     validator = VALIDATORS[name]
@@ -232,6 +300,9 @@ def input_choices(name):
 
 def execute(incoming, name, args):
     validator = VALIDATORS[name]
+    if name in WRITES:
+        args,changes = normalize_post(name,args)
+        incoming.state.post_adjustments = changes
     # Some clients still supply both selectors despite the advertised oneOf.
     # Only collapse the pair when each is independently valid and unambiguous.
     if "oneOf" in validator.schema and "query" in args and "case_id" in args:
@@ -247,6 +318,11 @@ def execute(incoming, name, args):
                      "Provide exactly one nonempty query (up to 200 characters) or case_id. Omit via unless using a skill."))
         reason, fields = argument_issue(name,args)
         detail = {"code":"invalid_arguments","message":help_text,"reason":reason,"fields":fields}
+        if name in WRITES:
+            issues = post_issues(name,args)
+            incoming.state.post_issues = issues
+            detail.update(issues=issues, message=" ".join(
+                POST_HELP[issue.split(".")[0]] for issue in issues))
         if reason=="selection":
             both = "query" in args
             detail.update(selector_issue="conflict" if both else "missing",
@@ -268,6 +344,8 @@ def execute(incoming, name, args):
         incoming.state.metrics_completed = True
         return data
     write = name in WRITES
+    if write and "idempotency_key" in args and len(args["idempotency_key"])<16:
+        incoming.state.post_adjustments.append("idempotency_key.short")
     with core.transaction(write=write) as c:
         if not write:
             site_metrics.optional_identity(incoming,c)
@@ -374,6 +452,13 @@ def server_for(incoming):
             return result(await anyio.to_thread.run_sync(execute,incoming,params.name,params.arguments or {}))
         except HTTPException as exc:
             detail = dict(exc.detail)
+            if params.name in WRITES and detail["code"] in {
+                "invalid_token","insufficient_scope","invalid_idempotency_key","idempotency_conflict",
+                "unsafe_text","invalid_tag","guest_limit","self_answer","already_answered",
+                "insufficient_points","writes_paused","demo_only","not_found","question_not_found",
+                "origin_denied","inactive_guest","receipt_unavailable","invalid_content",
+            }:
+                incoming.state.post_issues = ["post."+detail["code"]]
             if params.name in WRITES and detail["code"]=="invalid_token":
                 detail["message"] = "The supplied Authorization header is invalid. No public post was created. Check the configured account. Never send tokens in arguments."
             if detail["code"]=="invalid_search":

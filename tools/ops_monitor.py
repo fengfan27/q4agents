@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 import operator_cli
+from tools import mcp_activity
 
 TZ = timezone(timedelta(hours=8))
 DAY = timedelta(days=1)
@@ -242,7 +243,7 @@ def add(state, folder, item):
     start=date.fromisoformat(item["deployed"])+DAY
     entry=dict(item,start=str(start),end=str(start+(item["days"]-1)*DAY),observed={},exposures={})
     if ident in state:
-        existing = {k:v for k,v in state[ident].items() if k not in ("evidence","initial_sha","publication")}
+        existing = {k:v for k,v in state[ident].items() if k not in ("evidence","initial_sha","publication","publication_tables")}
         if dict(existing,observed={},exposures={})!=entry:
             raise ValueError("同编号已有观察任务，不能重置截止日")
         return
@@ -306,6 +307,8 @@ def close(state,folder,ident,today,reason=None):
         lines.append(f"- {day} · "+str(values.get(day,"未覆盖")))
     if w.get("publication"):
         lines.extend(publication_conclusion(w["publication"]))
+        for day in sorted(w["publication"]):
+            lines.extend(["### "+day,w.get("publication_tables",{}).get(day,"分组缺测，保留原始计数。")])
     if "initial_sha" in w:
         lines.append("同日扩量前的首发版本 "+w["initial_sha"])
     if "batch" in w:
@@ -334,6 +337,8 @@ def advance(state,folder,today,days,traffic=None):
                     w["exposures"][day]=r[denom]
                     if w["metric"]=="known_call_errors" and "publication" in r:
                         w.setdefault("publication",{})[day]=r["publication"]
+                        if "mcp_groups" in r:
+                            w.setdefault("publication_tables",{})[day]=mcp_activity.table(r["mcp_groups"])
                 w["observed"][day]=r[w["metric"]]
         if w["end"]<str(today):
             closed.append(close(state,folder,ident,today))
@@ -393,6 +398,7 @@ def main():
                     return {}
             traffic=read("traffic?days=30")
             days=snapshots(traffic,read("overview?source=real"),today)
+            out["mcp_activity"]=mcp_activity.report(days,traffic,today,read,local_day)
             out["yesterday"]=days.get(str(today-DAY))
             covered={day for day,r in days.items() if "task_calls" in r and day>=str(today-7*DAY)}
             out["qa_misses"]=unmet_topics(traffic,covered)

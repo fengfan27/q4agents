@@ -207,12 +207,24 @@ ACCESS = """INSERT INTO access_events
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 
 
-def access_history(c, days, actor, limit, before):
+def posting_outcome(request, outcome):
+    # Bound diagnostics to server-generated rule names. Keep them on the
+    # event so the original 30-day purge and opt-outs apply without a join.
+    import guest_posts
+    issues = getattr(request.state,"post_issues",[])
+    adjusted = getattr(request.state,"post_adjustments",[])
+    returning = "authorization" not in request.headers and bool(guest_posts.fingerprint(request))
+    return "|".join((outcome,",".join(issues),",".join(adjusted),"returning" if returning else ""))
+
+
+def access_history(c, days, actor, limit, before, tools_only=False):
     # Enforce the date window even if the maintenance job has not run yet.
     end = today()
     start = end - timedelta(days=days-1)
     where = ["day BETWEEN ? AND ?"]
     args = [str(start), str(end)]
+    if tools_only:
+        where.append("tool!='' AND tool NOT LIKE '@%'")
     if actor:
         where.append("actor=?")
         args.append(actor)
@@ -222,6 +234,14 @@ def access_history(c, days, actor, limit, before):
     rows = [dict(row) for row in c.execute(
         "SELECT * FROM access_events WHERE "+" AND ".join(where)+" ORDER BY seq DESC LIMIT ?",
         [*args, limit+1])]
+    for row in rows:
+        if tools_only:
+            row.pop("actor")  # Daily grouping requires neither an ID nor a session.
+        if row["tool"] in ("ask_question","answer_question") and "|" in row["outcome"]:
+            row["outcome"],issues,adjusted,returning = row["outcome"].split("|")
+            row["issues"] = issues.split(",") if issues else []
+            row["adjustments"] = adjusted.split(",") if adjusted else []
+            row["returning_guest"] = returning=="returning"
     since = c.execute("SELECT value FROM settings WHERE key='access_since'").fetchone()[0]
     return dict(started_at=since, retention_days=RETENTION_DAYS, start_day=str(start), end_day=str(end),
                 items=rows[:limit], next_before=rows[limit-1]["seq"] if len(rows)>limit else None)
@@ -314,6 +334,8 @@ def record(request, response):
         route = path if path in MCP_PATHS else getattr(request.scope.get("route"), "path", None)
         if route:
             outcome = access_outcome(state,failed,replay,signup,asked,answered,searched,hit)
+            if tool in ("ask_question","answer_question"):
+                outcome = posting_outcome(request,outcome)
             count = None if failed else getattr(state,"metrics_result_count",None)
             statements.append((ACCESS,(day,core.now(),actor,kind,source,country,client,
                                        request.method,route,bucket,status,outcome,count)))
@@ -405,6 +427,10 @@ def summary(c, days):
             FROM traffic_daily WHERE day BETWEEN ? AND ? AND kind NOT IN ('probe','crawler')
                 AND tool IN ('ask_question','answer_question') GROUP BY day,tool,kind
             ORDER BY day,tool,kind""",args)],
+        "excluded_tools_daily":[dict(row) for row in c.execute("""
+            SELECT day,kind,tool,sum(requests) AS calls,sum(failed) AS errors
+            FROM traffic_daily WHERE day BETWEEN ? AND ? AND kind IN ('probe','crawler')
+                AND tool!='' AND tool NOT LIKE '@%' GROUP BY day,kind,tool ORDER BY day,kind,tool""",args)],
         "mcp_protocol":[dict(row) for row in c.execute(PROTOCOL,args)],
         "tasks_since":c.execute("SELECT value FROM settings WHERE key='tasks_since'").fetchone()[0],
         "task_daily":[dict(row) for row in c.execute(

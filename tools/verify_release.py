@@ -66,7 +66,11 @@ def admin_checks():
     path="/admin/api/console/traffic?days=7"
     get(path,status=401)
     t=json.loads(get(path,admin=True))
-    require("publication_daily" in t,"guest publication counters")
+    require("publication_daily" in t and "excluded_tools_daily" in t,"guest publication counters")
+    path="/admin/api/console/access-log?days=9&tools_only=true&limit=5"
+    get(path,status=401)
+    events=json.loads(get(path,admin=True))["items"]
+    require(all(e["tool"] and "actor" not in e for e in events),"private tool report")
     require("task_daily" in t and "tasks_since" in t and len(t["daily"])==7,"daily counters")
     require(all(r["known_calls"]+r["unknown_calls"]==r["calls"] for r in t["daily"]),"calls")
     o=json.loads(get("/admin/api/console/overview?source=real",admin=True))
@@ -89,6 +93,8 @@ async def check_mcp(mode):
                 schema = tools[tool].input_schema
                 require(schema["required"]==fields and schema["properties"]["confirm_public"]["const"] is True,
                         "guest post schema "+tool)
+                require("1-128" in schema["properties"]["idempotency_key"]["description"]
+                        and schema["properties"]["body"].get("pattern")==r"\S","post validation "+tool)
             checks=[
                 ("find_regression_case",{"query":"LLM JSON Markdown"},"matched"),
                 ("find_counterexample",{"case_id":"reconcile"},"matched"),

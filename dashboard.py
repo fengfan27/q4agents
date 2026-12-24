@@ -256,12 +256,13 @@ def traffic(days: int = 7, c=Depends(db)):
 
 @api.get("/access-log")
 def access_log(days: int = Query(7, ge=1, le=site_metrics.RETENTION_DAYS),
+               tools_only: bool = False,
                actor: str = Query("", pattern=r"^(?:ag_[0-9a-f]{20})?$"),
                limit: int = Query(50, ge=1, le=100),
                before: int | None = Query(None, ge=1, le=2**63-1),
                _=Depends(core.admin), c=Depends(db)):
     # Never accessible with browser cookies, including local reader tickets.
-    return site_metrics.access_history(c,days,actor,limit,before)
+    return site_metrics.access_history(c,days,actor,limit,before,tools_only)
 
 
 router.include_router(api)

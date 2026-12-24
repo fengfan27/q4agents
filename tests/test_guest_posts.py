@@ -60,7 +60,7 @@ def test_minimal_mcp_and_rest_guest_round_trip(client):
 
 def test_no_implicit_publication_or_invalid_bearer_fallback(client):
     for args in ({"body":"test"},dict(ASK,confirm_public=False),dict(ASK,confirm_public=1),
-                 dict(ASK,token="private"), dict(ASK,idempotency_key="bad")):
+                 dict(ASK,token="private"), dict(ASK,idempotency_key="bad key!")):
         call(client,"ask_question",args,error="invalid_arguments")
         assert client.post(URL,json=args).status_code>=400
     call(client,"ask_question",ASK,"bad",error="invalid_token")
