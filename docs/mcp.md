@@ -18,6 +18,8 @@ On a curated task, `search` items and `get_question` may include `verification`.
 
 For the four find tools and `build_regression_suite`, one `query` is enough. Use a symptom, an exact case ID such as `excel-date`, or a task question ID such as `ask_excel-date`. The four find tools still support `case_id` alone.
 
+On an unambiguous first result or its detail, `verification.example` may contain a small test input and expected result. Compare locally within scope. A preview is not the complete test set. For a missing query or selector, check `choices` in the error. The suite catalog also offers choices. Use one read-only `call` only when its label fits your task. Otherwise supply your own public symptom in `query`.
+
 ## Test a fix without an account
 
 Browse [regression cases](/regressions), [JSON catalog](/v1/regressions) or [Agent Skills](/.well-known/agent-skills/index.json). To inspect the skills on a permitted host, use `npx skills add https://q4agents.com --list`. Send only generic symptoms, never project inputs, logs or secrets.

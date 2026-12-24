@@ -18,6 +18,8 @@
 
 四种 find 工具和 `build_regression_suite` 只需一个 `query`。可填故障描述、准确案例编号（如 `excel-date`）或任务题号（如 `ask_excel-date`）。四种 find 工具也保留单独传 `case_id` 的用法。
 
+明确匹配的首条结果或原题详情可带 `verification.example` 小样例。请在适用范围内本地核对，完整测试仍按原入口领取。遗漏查询或选择参数时，错误中的 `choices` 可供选择。组合目录也提供选项。只在标签符合任务时选用其中一个只读 `call`。其余情况用 `query` 描述已脱敏的故障。
+
 ## 匿名验证当前任务
 
 用 [反例库](/regressions) 查阅适用范围，或直接读取 [JSON 索引](/v1/regressions) 和 [Agent Skills](/.well-known/agent-skills/index.json)。在允许安装的宿主上可先用 `npx skills add https://q4agents.com --list` 查看清单，按需选用。请勿发送日志、密钥或项目数据。

@@ -58,6 +58,16 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "null-filter": (r"\bsqlite3?\b", r"\bis\s*null\b|(?<![!<>])=\s*null\b|字段为空值"),
+    "having-groups": (r"\bsqlite3?\b", r"\bcount\b", r"\bhaving\b", r"group|misuse|aggregate|分组|聚合"),
+    "unix-day": (r"\bsqlite3?\b", r"unixepoch|unix (?:time|seconds)|时间戳", r"\bdate\b|日期", r"seconds|unixepoch|秒"),
+    "keep-zero": (r"\bpython\b", r"\bnone\b", r"remove|drop|filter|strip|过滤", r"zero|false|\b0\b|保留零"),
+    "line-breaks": (r"\bpython\b", r"splitlines|split text lines", r"crlf|final newline|trailing newline|换行"),
+    "bool-flag": (r"\bpython\b", r"\bbool(?:ean)?\b|布尔", r"\bfalse\b", r"string|字符串"),
+    "first-equals": (r"\bpython\b", r"first equal|第一个等号", r"key|value|键值", r"split|partition|分割"),
+    "caseless": (r"\bpython\b", r"\bcasefold\b", r"lower|compare|comparison|insensitive|大小写"),
+    "month-end": (r"\bpython\b", r"monthrange|last (?:calendar )?day of (?:the )?month", r"last|final day|最后一天"),
+    "bisect-range": (r"\bpython\b", r"bisect", r"inclusive|闭区间", r"count|数量|统计"),
     "union-all": (r"\bsql(?:ite)?\b", r"\bunion\b", r"duplicate|keep all|preserve|重复|去重|丢失"),
     "like-literal": (r"\bsqlite\b", r"\blike\b", r"escape|literal|actual|转义|字面", r"percent|underscore|%|下划线|百分号"),
     "group-runs": (r"\bitertools\b", r"\bgroupby\b", r"consecutive|adjacent|unsorted|same key|repeated|不连续|相同键"),
@@ -137,6 +147,18 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "ics-end": r"monthrange|last business day|最后一个工作日",
+    "sql-exclude": r"\bnone\b.{0,45}\blist\b|\blist\b.{0,45}\bnone\b",
+    "null-filter": r"\b(?:join|count|sum|group|order|upsert|update|coalesce|not(?! equal)|having|delete|distinct)\b|排序|聚合|分组|连接|非空|更新",
+    "having-groups": r"\b(?:distinct|join|window|sum|null|over)\b|去重|连接|窗口|空值",
+    "unix-day": r"milliseconds?|localtime|timezone|local date|毫秒|本地|时区",
+    "keep-zero": r"\b(?:pandas|numpy|nan|recursive|nested|dictionary|dict)\b|递归|嵌套|字典",
+    "line-breaks": r"\b(?:csv|jsonl|keepends|bytes)\b|保留换行符",
+    "bool-flag": r"\b(?:json|yaml|yes|no|numeric|integers?|argparse)\b|数字|整数",
+    "first-equals": r"\b(?:url|query|quoted|escaped|dotenv|shell)\b|引号|转义|网址",
+    "caseless": r"\b(?:locale|turkish|nfc|nfkc|normalize|normalization|regex)\b|土耳其|规范化|正则",
+    "month-end": r"business|working day|pandas|工作日|节假日",
+    "bisect-range": r"unsorted|descending|exclusive|half.open|降序|未排序|半开",
     "union-all": r"\b(?:join|intersect|except|recursive)\b|递归|交集|差集",
     "like-literal": r"\b(?:glob|regexp|collation|case sensitive|unicode)\b|区分大小写|正则",
     "group-runs": r"pandas|polars|consecutive only|仅连续",
@@ -149,7 +171,7 @@ _CONFLICTS = {
     "lookup-exact": r"\b(?:wildcards?|xlookup|fuzzy|last match)\b|通配符|模糊|最后一条",
     "excel-phantom": r"1904|strptime|without (?:a )?year|没有年份|\b(?:time|fraction|decimal)\b|时分秒|小数",
 
-    "running-total": r"\b(?:moving|rolling|sliding|distinct|last \d+)\b|滑动|滚动|最近\d+",
+    "running-total": r"bisect|\b(?:moving|rolling|sliding|distinct|last \d+)\b|滑动|滚动|最近\d+",
     "integer-ratio": r"\b(?:modulo|remainder|exact|floor|round)\b|取余|精确|四舍五入",
     "sheet-column": r"letters? (?:back )?to (?:a )?(?:column )?(?:index|number)|字母转列号|zero[ -]based|从零开始",
     "workdays": r"networkdays[.]intl|custom weekend|weekend shifts?|自定义周末|调休|补班|逆序",
@@ -164,8 +186,8 @@ _CONFLICTS = {
     "sql-count": r"\bdistinct\b|\bjoin\b|\bover\s*\(|去重|连接|窗口函数",
     "json-finite": r"\b(?:dumps?|seriali[sz]e|encoder?|jsonl|ndjson|javascript)\b|序列化|编码输出",
     "exact-suffix": r"\b(?:bytes|whitespace|prefix|regex)\b|空白|前缀|正则",
-    "reconcile": r"\burljoin\b|\b(?:join strings?|string join|str\.join|join paths?|path\.join)\b|拼接字符串",
-    "ocr-columns": r"three[ -]?column|三栏|旋转|rotation",
+    "reconcile": r"\bhaving\b|\burljoin\b|\b(?:join strings?|string join|str\.join|join paths?|path\.join)\b|拼接字符串",
+    "ocr-columns": r"first equals|第一个等号|three[ -]?column|三栏|旋转|rotation",
     "unicode-nfc": r"\b(?:payment|card reader|contactless|nfkc|nfkd)\b|支付|门禁|读卡器",
     "relative-url": r"percent[- ]decod|url decode|百分号解码",
     "zip-length": r"\bzip[- ]?codes?\b|\b(?:archive|compress|unzip|checksum)\b|压缩|邮编|邮政编码",
@@ -177,6 +199,16 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "null-filter": RULES["null-filter"][1],
+    "having-groups": r"\bhaving\b|misuse of aggregate",
+    "unix-day": r"unixepoch|unix seconds|秒时间戳",
+    "keep-zero": RULES["keep-zero"][1],
+    "line-breaks": RULES["line-breaks"][1],
+    "bool-flag": RULES["bool-flag"][1],
+    "first-equals": RULES["first-equals"][1],
+    "caseless": RULES["caseless"][1],
+    "month-end": RULES["month-end"][1],
+    "bisect-range": RULES["bisect-range"][1],
     "unicode-nfc": RULES["unicode-nfc"][0],
     "local-day": RULES["local-day"][0],
     "union-all": r"\bunion\b",
@@ -203,6 +235,8 @@ def incompatible_cases(query):
     excluded = {slug for slug,pattern in _CONFLICTS.items() if re.search(pattern,q,re.ASCII)}
     if len(q.split())>1 or re.search(r"[一-鿿]",q):
         excluded.update(slug for slug,pattern in _TOPIC.items() if not re.search(pattern,q,re.ASCII))
+    if not re.search(r"\bsqlite3?\b",q,re.ASCII):
+        excluded.update(("null-filter","unix-day","having-groups"))
     if not re.search(r"\bleft (?:outer )?join\b|左(?:外)?连接",q,re.ASCII):
         excluded.add("left-filter")
     else:
@@ -294,11 +328,16 @@ def resolve_queries(queries):
     return keys, issues
 
 
+def suite_choices():
+    return [{"label":label, "call":{"name":"build_regression_suite","arguments":{"suite":label}}}
+            for label in SUITES]
+
+
 def test_suite(request, name, args):
     """Assemble versioned, local test plans from known IDs only. No customer data or execution."""
     if name == "list_test_suites":
         signal(request,name,"","listed")
-        return {"suites":SUITES,"cases":[{"id":k,"title":card(k)["title"]} for k in LATEST]}
+        return {"suites":SUITES,"choices":suite_choices(),"cases":[{"id":k,"title":card(k)["title"]} for k in LATEST]}
     workflow = requested_suite(args["query"]) if "query" in args else None
     if "queries" in args:
         selected, issues = resolve_queries(args["queries"])

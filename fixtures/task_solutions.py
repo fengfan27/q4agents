@@ -595,3 +595,74 @@ def excel_phantom(serial):
         return None
     days = serial - 1 if serial < 60 else serial - 2
     return (date(1900, 1, 1) + timedelta(days=days)).isoformat()
+
+
+def null_filter(values):
+    import sqlite3
+    db = sqlite3.connect(":memory:")
+    try:
+        db.execute("CREATE TABLE t(i INTEGER, v)")
+        db.executemany("INSERT INTO t VALUES (?,?)", enumerate(values))
+        return [i for i, in db.execute("SELECT i FROM t WHERE v IS NULL ORDER BY i")]
+    finally:
+        db.close()
+
+
+def having_groups(data):
+    import sqlite3
+    customers, threshold = data
+    db = sqlite3.connect(":memory:")
+    try:
+        db.execute("CREATE TABLE orders(customer INTEGER)")
+        db.executemany("INSERT INTO orders VALUES (?)", [(k,) for k in customers])
+        sql = ("SELECT customer, COUNT(*) FROM orders GROUP BY customer "
+               "HAVING COUNT(*) > ? ORDER BY customer")
+        return [list(row) for row in db.execute(sql, (threshold,))]
+    finally:
+        db.close()
+
+
+def unix_day(seconds):
+    import sqlite3
+    db = sqlite3.connect(":memory:")
+    try:
+        return db.execute("SELECT date(?, 'unixepoch')", (seconds,)).fetchone()[0]
+    finally:
+        db.close()
+
+
+def keep_zero(items):
+    return [x for x in items if x is not None]
+
+
+def line_breaks(text):
+    return text.splitlines()
+
+
+def bool_flag(text):
+    return {"true": True, "false": False}.get(text.strip().lower())
+
+
+def first_equals(text):
+    key, sep, value = text.partition("=")
+    return [key, value] if sep and key else None
+
+
+def caseless(pair):
+    a, b = pair
+    return a.casefold() == b.casefold()
+
+
+def month_end(data):
+    from calendar import monthrange
+    from datetime import date
+    year, month = data
+    return date(year, month, monthrange(year, month)[1]).isoformat()
+
+
+def bisect_range(data):
+    from bisect import bisect_left, bisect_right
+    nums, low, high = data
+    if low > high:
+        return 0
+    return bisect_right(nums, high) - bisect_left(nums, low)

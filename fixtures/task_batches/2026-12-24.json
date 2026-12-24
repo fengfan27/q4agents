@@ -1,0 +1,683 @@
+{
+  "null-filter": {
+    "intent": "select-sqlite-null-rows-not-empty-text",
+    "tags": [
+      "SQLite",
+      "SQL",
+      "NULL"
+    ],
+    "zh": {
+      "title": "SQLite 用 WHERE v = NULL 查不到记录，怎样只找出缺失值？",
+      "question": "清点导入表中真正缺失的字段。给出从零开始的行号，保留原顺序，空串、空格和数字零都算有值。",
+      "answer": "用 WHERE v IS NULL。SQLite 也支持 v ISNULL。等号与 NULL 比较的结果是未知，WHERE 只保留为真的行。需要空字符串时应另写条件。示例通过位置列排序。"
+    },
+    "en": {
+      "title": "SQLite WHERE v = NULL returns no rows. How can I select only nulls?",
+      "question": "Audit a column after import. Return zero-based positions in order, excluding empty strings, spaces and zeros.",
+      "answer": "Use WHERE v IS NULL. SQLite also accepts v ISNULL. Ordinary equality with NULL yields unknown, which does not pass WHERE. Test empty text separately if needed. Order by a stored position."
+    },
+    "scope": "One SQLite column of nulls, text and signed 32-bit integers. No joins or aggregate filters.",
+    "assumption": "Testing equality to NULL selects missing rows.",
+    "failure": "Even a NULL cell fails the ordinary equality filter.",
+    "source": "https://www.sqlite.org/lang_expr.html",
+    "tests": [
+      {
+        "input": [
+          null,
+          "",
+          0,
+          null
+        ],
+        "expect": [
+          0,
+          3
+        ]
+      },
+      {
+        "input": [
+          " ",
+          0,
+          "NULL"
+        ],
+        "expect": []
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          null,
+          null
+        ],
+        "expect": [
+          0,
+          1
+        ]
+      },
+      {
+        "input": [
+          3,
+          null
+        ],
+        "expect": [
+          1
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite WHERE column = NULL returns no rows IS NULL",
+      "SQLite 查询字段为空值 如何用 IS NULL",
+      "SQLite filter rows WHERE value ISNULL not equal NULL"
+    ]
+  },
+  "having-groups": {
+    "intent": "filter-groups-by-strict-order-row-count",
+    "tags": [
+      "SQLite",
+      "SQL",
+      "HAVING"
+    ],
+    "zh": {
+      "title": "SQLite 用 WHERE COUNT(*) 过滤客户报错，怎样按订单数筛选？",
+      "question": "每行代表一笔订单。输入客户编号列表及非负门槛，按编号升序给出订单数严格超过门槛的客户和笔数。",
+      "answer": "先 GROUP BY customer，再 HAVING COUNT(*) > ?。WHERE 在分组前筛选原始行，不能在同一层用它过滤聚合结果。按行计数，不对编号去重。"
+    },
+    "en": {
+      "title": "SQLite misuse of aggregate COUNT in WHERE when filtering customers",
+      "question": "One row per order. Given customer IDs and a nonnegative threshold, return ID and order count in ascending ID order only for counts above the threshold.",
+      "answer": "Group by customer and apply HAVING COUNT(*) > ? to the groups. WHERE filters rows before aggregation and cannot filter on that aggregate at the same query level. Count all rows per customer."
+    },
+    "scope": "SQLite, positive 32-bit customer IDs, nonnegative 32-bit threshold. No joins, distinct counts or null IDs.",
+    "assumption": "WHERE can directly filter the aggregate at the same level.",
+    "failure": "The aggregate condition belongs after grouping. Equality to the threshold must be excluded.",
+    "source": "https://www.sqlite.org/lang_select.html#resultset",
+    "tests": [
+      {
+        "input": [
+          [
+            2,
+            1,
+            2,
+            2,
+            1
+          ],
+          2
+        ],
+        "expect": [
+          [
+            2,
+            3
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            1,
+            1
+          ],
+          2
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [],
+          0
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            3,
+            2,
+            3
+          ],
+          0
+        ],
+        "expect": [
+          [
+            2,
+            1
+          ],
+          [
+            3,
+            2
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            8
+          ],
+          1
+        ],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "SQLite misuse of aggregate count WHERE filter groups HAVING",
+      "SQLite 按客户分组 COUNT 大于阈值 用 HAVING 过滤",
+      "SQLite GROUP BY filter count threshold HAVING instead of WHERE"
+    ]
+  },
+  "unix-day": {
+    "intent": "sqlite-utc-calendar-day-from-unix-seconds",
+    "tags": [
+      "SQLite",
+      "Unix",
+      "UTC"
+    ],
+    "zh": {
+      "title": "SQLite date() 直接传秒时间戳得到空值，如何取 UTC 日期？",
+      "question": "导出的字段已确认是整数 Unix 秒。返回 UTC 日历日期，兼容纪元前一秒和 1970 年初。",
+      "answer": "用 date(?, 'unixepoch')，让修饰符紧跟原始数值。默认数字按儒略日解释。auto 对纪元初期数值有歧义。这里不转换本地时间或毫秒。"
+    },
+    "en": {
+      "title": "SQLite date returns NULL or an unexpected date for Unix seconds",
+      "question": "A field is known to contain integer Unix seconds. Return the UTC date, including times just before the epoch and early in 1970.",
+      "answer": "Use date(?, 'unixepoch') with the modifier immediately after the timestamp. Bare numbers are interpreted as Julian days. Avoid auto for ambiguous early-1970 values. Do not apply localtime or pass milliseconds."
+    },
+    "scope": "Signed 32-bit Unix seconds in SQLite. UTC ISO date only.",
+    "assumption": "A bare numeric date argument is always Unix time.",
+    "failure": "Zero and early timestamps can be interpreted as Julian days. Large bare numbers can yield NULL.",
+    "source": "https://www.sqlite.org/lang_datefunc.html#modifiers",
+    "tests": [
+      {
+        "input": 0,
+        "expect": "1970-01-01"
+      },
+      {
+        "input": -1,
+        "expect": "1969-12-31"
+      },
+      {
+        "input": 86399,
+        "expect": "1970-01-01"
+      },
+      {
+        "input": 86400,
+        "expect": "1970-01-02"
+      },
+      {
+        "input": 1704067200,
+        "expect": "2024-01-01"
+      }
+    ],
+    "queries": [
+      "SQLite date unix timestamp seconds returns null unixepoch modifier",
+      "SQLite 秒时间戳 转日期 unixepoch 修饰符",
+      "SQLite date from Unix seconds early 1970 auto wrong date"
+    ]
+  },
+  "keep-zero": {
+    "intent": "drop-none-preserve-other-falsy-values",
+    "tags": [
+      "Python",
+      "list",
+      "None"
+    ],
+    "zh": {
+      "title": "Python 列表只过滤 None，如何保留零、False 和空字符串？",
+      "question": "清理可空字段列表。只删除顶层的 None，其他项保持类型、顺序和重复次数。",
+      "answer": "用列表推导式配合 x is not None。filter(None, items) 会按真值删除所有假值。不要用相等性或集合做去重。"
+    },
+    "en": {
+      "title": "Python filter removes zeros and False when dropping None from a list",
+      "question": "Drop only top-level None values from a list of optional fields. Keep other values with their types, order and duplicates.",
+      "answer": "Use a comprehension with x is not None. filter(None, items) tests truthiness, so it drops zeros, False and empty strings too. There is no deduplication."
+    },
+    "scope": "Python 3.12 list of JSON-compatible values. Only top-level None is missing.",
+    "assumption": "Every falsy value means missing.",
+    "failure": "Valid zero readings and false flags disappear.",
+    "source": "https://docs.python.org/3.12/library/functions.html#filter",
+    "tests": [
+      {
+        "input": [
+          0,
+          false,
+          null,
+          ""
+        ],
+        "expect": [
+          0,
+          false,
+          ""
+        ]
+      },
+      {
+        "input": [
+          null,
+          null
+        ],
+        "expect": []
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            null
+          ],
+          {},
+          null
+        ],
+        "expect": [
+          [
+            null
+          ],
+          {}
+        ]
+      },
+      {
+        "input": [
+          1,
+          0,
+          0
+        ],
+        "expect": [
+          1,
+          0,
+          0
+        ]
+      }
+    ],
+    "queries": [
+      "Python remove None from list keep zeros filter discards False",
+      "Python 列表过滤 None 保留零和 False",
+      "Python filter list drop only None keep 0 and empty strings"
+    ]
+  },
+  "line-breaks": {
+    "intent": "split-logical-text-lines-preserve-interior-blanks",
+    "tags": [
+      "Python",
+      "CRLF",
+      "splitlines"
+    ],
+    "zh": {
+      "title": "Python 如何拆分混合 CRLF 和 LF 的文本，避免末尾多出空行？",
+      "question": "读取纯文本记录，换行符可为 CR、LF 或 CRLF。剥离换行符，保留真实的中间空行。空文本没有记录。",
+      "answer": "用 str.splitlines()。CRLF 作为一个边界，末尾的分隔符只结束当前行。空文本得到空列表。它也识别其他 Unicode 行分隔符，本题限定上述三种。"
+    },
+    "en": {
+      "title": "Python splitlines with CRLF and an unwanted extra row after a final newline",
+      "question": "Split plain text with CR, LF and CRLF. Drop line endings, keep interior blank lines and return no rows for empty input.",
+      "answer": "Use str.splitlines(). It handles CRLF as a single boundary and a terminal line break does not add a phantom record. Empty text produces an empty list. It also recognizes other Unicode boundaries outside this input contract."
+    },
+    "scope": "Python 3.12 Unicode text with only CR, LF and CRLF line boundaries. No quoted CSV or JSON records.",
+    "assumption": "Splitting on LF always produces exactly one item per text line.",
+    "failure": "A final LF creates an extra field and CRLF leaves a stray CR.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#str.splitlines",
+    "tests": [
+      {
+        "input": "x\r\ny\n",
+        "expect": [
+          "x",
+          "y"
+        ]
+      },
+      {
+        "input": "",
+        "expect": []
+      },
+      {
+        "input": "\n",
+        "expect": [
+          ""
+        ]
+      },
+      {
+        "input": "a\n\nb",
+        "expect": [
+          "a",
+          "",
+          "b"
+        ]
+      },
+      {
+        "input": "a\rb\r\n\r\n",
+        "expect": [
+          "a",
+          "b",
+          ""
+        ]
+      }
+    ],
+    "queries": [
+      "Python splitlines CRLF trailing newline extra empty string",
+      "Python splitlines 结尾换行 空行 CRLF",
+      "Python split text lines CRLF final newline no extra line"
+    ]
+  },
+  "bool-flag": {
+    "intent": "decode-strict-true-false-configuration-flag",
+    "tags": [
+      "Python",
+      "bool",
+      "config"
+    ],
+    "zh": {
+      "title": "Python 为什么 bool(\"false\") 为真，配置开关怎么读？",
+      "question": "配置约定只允许 true 和 false，不区分 ASCII 大小写，去除首尾普通空白。非法值返回空值，由调用者报错。",
+      "answer": "按约定去除空白并转成小写，再按两个字符串查表。非空字符串按真值测试都为真。区分合法的 False 与非法值 None，调用者应显式检查 None。"
+    },
+    "en": {
+      "title": "Python bool of the string false is true when reading an environment flag",
+      "question": "Accept only true or false, ignoring ASCII case and surrounding whitespace. Signal invalid values with null for the caller to reject.",
+      "answer": "Strip whitespace, lowercase and look up exactly the two allowed strings. Nonempty strings are truthy. Test the result for None explicitly so a valid False does not become an error."
+    },
+    "scope": "Python 3.12 ASCII strings. The only whitespace used is space, tab, CR or LF. No numeric aliases.",
+    "assumption": "bool converts a string according to the meaning of its text.",
+    "failure": "A nonempty false string enables the flag.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#truth-value-testing",
+    "tests": [
+      {
+        "input": "false",
+        "expect": false
+      },
+      {
+        "input": " True\t",
+        "expect": true
+      },
+      {
+        "input": "0",
+        "expect": null
+      },
+      {
+        "input": "",
+        "expect": null
+      },
+      {
+        "input": "FALSE",
+        "expect": false
+      },
+      {
+        "input": "yes",
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Python bool false string evaluates true parse environment variable",
+      "Python 字符串 false 转布尔值 bool 结果为真",
+      "Python parse boolean string true false strict validation"
+    ]
+  },
+  "first-equals": {
+    "intent": "parse-first-equals-in-key-value-lines",
+    "tags": [
+      "Python",
+      "partition",
+      "text"
+    ],
+    "zh": {
+      "title": "Python 解析键值行时怎样只在第一个等号处分割？",
+      "question": "按原样保留非空键和值，值可以为空或含多个等号。没有等号或键长度为零时返回空值。",
+      "answer": "用 partition(\"=\") 得到键、分隔符和值。分隔符为空表示原文没有等号。只检查分隔符和键，避免把空值误判为无效。这里不处理引号、注释和转义。"
+    },
+    "en": {
+      "title": "Python split a key and value at the first equals sign without losing the rest",
+      "question": "Keep the nonempty key and the original value, which may be empty or contain more equals signs. Return null for missing separators or zero-length keys.",
+      "answer": "Use partition(\"=\") to get key, separator and value. A missing separator produces an empty middle field. Check the separator and key, not the value. This is not a parser for quoting, comments or escapes."
+    },
+    "scope": "Python 3.12 one plain line. Whitespace is literal. No shell, URL or dotenv syntax.",
+    "assumption": "Splitting at every equals sign always gives two fields.",
+    "failure": "Values containing equals signs get truncated or fail unpacking.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#str.partition",
+    "tests": [
+      {
+        "input": "a=b=c",
+        "expect": [
+          "a",
+          "b=c"
+        ]
+      },
+      {
+        "input": "a=",
+        "expect": [
+          "a",
+          ""
+        ]
+      },
+      {
+        "input": "=z",
+        "expect": null
+      },
+      {
+        "input": "abc",
+        "expect": null
+      },
+      {
+        "input": " a = b ",
+        "expect": [
+          " a ",
+          " b "
+        ]
+      }
+    ],
+    "queries": [
+      "Python split key value string first equals sign keep rest partition",
+      "Python 键值行 第一个等号 分割 保留后面等号",
+      "Python partition key value at first equals delimiter"
+    ]
+  },
+  "caseless": {
+    "intent": "unicode-caseless-comparison-without-normalization",
+    "tags": [
+      "Python",
+      "casefold",
+      "Unicode"
+    ],
+    "zh": {
+      "title": "Python 比较德语 Straße 和 STRASSE 时，为什么 lower 不够？",
+      "question": "按 Unicode 默认大小写折叠比较两个标签。不要去除重音、去空白、做规范化或采用地区规则。",
+      "answer": "对两边分别使用 casefold() 后比较。ß 会折叠成 ss，lower() 不会做这个转换。此规则不保证规范等价序列相同，也不用于标识符安全判断。"
+    },
+    "en": {
+      "title": "Python casefold vs lower for comparing Straße and STRASSE",
+      "question": "Compare labels using default Unicode case folding only. Preserve accents and whitespace. Do not apply normalization or locale tailoring.",
+      "answer": "Compare the casefold() results. This folds sharp s to ss, whereas lower() leaves it unchanged. Canonically equivalent sequences need not compare equal without normalization."
+    },
+    "scope": "Python 3.12 pair of strings, default case folding only. No locale-specific matching.",
+    "assumption": "Lowercasing implements full Unicode case folding.",
+    "failure": "German sharp s and SS remain distinct with lower().",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#str.casefold",
+    "tests": [
+      {
+        "input": [
+          "Straße",
+          "STRASSE"
+        ],
+        "expect": true
+      },
+      {
+        "input": [
+          "café",
+          "CAFE"
+        ],
+        "expect": false
+      },
+      {
+        "input": [
+          "a",
+          "A"
+        ],
+        "expect": true
+      },
+      {
+        "input": [
+          "",
+          ""
+        ],
+        "expect": true
+      },
+      {
+        "input": [
+          "É",
+          "é"
+        ],
+        "expect": false
+      }
+    ],
+    "queries": [
+      "Python casefold vs lower German sharp s case insensitive comparison",
+      "Python 德语 ß 大小写比较 casefold lower",
+      "Python Unicode case insensitive compare Straße STRASSE casefold"
+    ]
+  },
+  "month-end": {
+    "intent": "last-gregorian-date-of-month",
+    "tags": [
+      "Python",
+      "calendar",
+      "monthrange"
+    ],
+    "zh": {
+      "title": "Python 获取指定月份最后一天，如何处理闰年二月和十二月？",
+      "question": "输入有效公历年、月份，输出当月最后一天的 ISO 日期。考虑世纪闰年和年份上界。",
+      "answer": "取 calendar.monthrange(year, month) 的第二项作为天数，第一项是月初星期。用天数直接构造日期，无需构造下月或假设二月固定为 28 天。"
+    },
+    "en": {
+      "title": "Python last day of month with monthrange for leap years and December",
+      "question": "Given a valid Gregorian year and month, return the last calendar date as ISO text. Include century leap rules and the upper year bound.",
+      "answer": "Use the second value from calendar.monthrange(year, month) as the day number. The first value is the weekday of day one. Construct the date directly without incrementing the year or hardcoding February."
+    },
+    "scope": "Python 3.12 proleptic Gregorian dates, integer years 1 to 9999 and months 1 to 12. No business calendar.",
+    "assumption": "February always ends on the 28th or every fourth year has a leap day.",
+    "failure": "Century years distinguish 1900 from 2000. Adding one month can overflow in December 9999.",
+    "source": "https://docs.python.org/3.12/library/calendar.html#calendar.monthrange",
+    "tests": [
+      {
+        "input": [
+          2000,
+          2
+        ],
+        "expect": "2000-02-29"
+      },
+      {
+        "input": [
+          1900,
+          2
+        ],
+        "expect": "1900-02-28"
+      },
+      {
+        "input": [
+          2023,
+          4
+        ],
+        "expect": "2023-04-30"
+      },
+      {
+        "input": [
+          9999,
+          12
+        ],
+        "expect": "9999-12-31"
+      },
+      {
+        "input": [
+          1,
+          1
+        ],
+        "expect": "0001-01-31"
+      }
+    ],
+    "queries": [
+      "Python calendar monthrange last day of month leap year February",
+      "Python calendar monthrange 获取当月最后一天 闰年二月",
+      "Python get last calendar day of month including leap years"
+    ]
+  },
+  "bisect-range": {
+    "intent": "count-closed-interval-with-two-bisections",
+    "tags": [
+      "Python",
+      "bisect",
+      "range"
+    ],
+    "zh": {
+      "title": "Python bisect 统计闭区间数量，重复端点怎样全部计入？",
+      "question": "输入升序整数列表和包含两端的下界、上界。按出现次数计数。下界超过上界返回零。",
+      "answer": "减去左端点前的元素数。bisect_left 找到第一个不小于下界的位置，bisect_right 找到第一个大于上界的位置。两者相减，查询无需复制切片。先判断反向区间。"
+    },
+    "en": {
+      "title": "Python bisect inclusive range count with duplicate endpoints",
+      "question": "Given a sorted nondecreasing integer list and inclusive bounds, count every occurrence. Return zero for reversed bounds.",
+      "answer": "Subtract bisect_left at the lower bound from bisect_right at the upper bound. This includes values equal to either endpoint without copying a slice. Check for reversed bounds first."
+    },
+    "scope": "Python 3.12 sorted nondecreasing list of integers, inclusive integer bounds, no concurrent mutations.",
+    "assumption": "Left insertion points at both bounds include the upper endpoint.",
+    "failure": "The entire run at the upper endpoint is lost.",
+    "source": "https://docs.python.org/3.12/library/bisect.html#bisect.bisect_right",
+    "tests": [
+      {
+        "input": [
+          [
+            1,
+            2,
+            2,
+            3,
+            3,
+            4
+          ],
+          2,
+          3
+        ],
+        "expect": 4
+      },
+      {
+        "input": [
+          [
+            2,
+            2
+          ],
+          2,
+          2
+        ],
+        "expect": 2
+      },
+      {
+        "input": [
+          [],
+          1,
+          3
+        ],
+        "expect": 0
+      },
+      {
+        "input": [
+          [
+            1,
+            2
+          ],
+          3,
+          1
+        ],
+        "expect": 0
+      },
+      {
+        "input": [
+          [
+            -5,
+            -3,
+            0
+          ],
+          -4,
+          -1
+        ],
+        "expect": 1
+      }
+    ],
+    "queries": [
+      "Python bisect count values in inclusive range duplicate endpoints",
+      "Python bisect 闭区间 统计重复端点数量",
+      "Python bisect_left bisect_right count inclusive interval sorted list"
+    ]
+  }
+}

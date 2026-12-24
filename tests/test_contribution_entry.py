@@ -119,8 +119,65 @@ def test_verified_follow_up_only_for_visible_curated_material(remote):
     assert "verification" not in call(client,"get_question",{"question_id":hit["question_id"],"offset":5})
     assert not any(r["event"]=="find_regression_case" for r in stats(client)["task_daily"])
     meta=hit["verification"]
-    assert meta==detail["verification"]
+    # This vague search has a relevant article but no single resolved symptom.
+    assert "example" not in meta
+    assert dict(meta,example=detail["verification"]["example"])==detail["verification"]
     assert meta["next_call"]=={"name":"find_regression_case","arguments":{"case_id":key}}
     data=call(client,**meta["next_call"])
     assert data["scope"]==meta["scope"] and len(data["tests"])==meta["test_count"]
     assert sum(r["requests"] for r in stats(client)["task_daily"] if r["event"]=="find_regression_case")==1
+
+
+def test_missing_input_choices_and_one_call_preview(remote):
+    from tests.test_mcp import ACCEPT
+    import regressions
+    client,_=remote
+    publish(client)
+    names=("search","find_regression_case","find_verified_solution","find_counterexample","find_similar_failure")
+    for name in names:
+        error=call(client,name,{},error="invalid_arguments")
+        assert "next_call" not in error and len(error["choices"])==3
+        for choice in error["choices"]:
+            assert choice["call"]=={"name":name,"arguments":{"query":choice["label"]}}
+            response=call(client,**choice["call"])
+            key,=regressions.matches(choice["label"])
+            if name=="search":
+                item=response["items"][0]
+                assert item["question_id"]=="ask_"+key
+                preview=item["verification"]["example"]
+                assert preview==regressions.card(key)["tests"][0]
+                detail=call(client,"get_question",{"question_id":item["question_id"]})
+                assert preview==detail["verification"]["example"]
+            else:
+                assert (response.get("items") or [response])[0]["case_id"]==key
+    def invoke(name,arguments):
+        msg={"jsonrpc":"2.0","id":9,"method":"tools/call","params":dict(name=name,arguments=arguments)}
+        return client.post(regressions.SUITE_PATH,json=msg,headers=ACCEPT).json()["result"]
+    menu=invoke("list_test_suites",{})["structuredContent"]["choices"]
+    err=invoke("build_regression_suite",{})
+    assert err["isError"] and err["structuredContent"]["choices"]==menu
+    assert {x["label"] for x in menu}==set(regressions.SUITES)
+    assert not any(r["event"]=="build_regression_suite" and r["outcome"]=="matched"
+                   for r in stats(client)["task_daily"])
+    for option in menu:
+        assert option["call"]=={"name":"build_regression_suite","arguments":{"suite":option["label"]}}
+        r=invoke(**option["call"])["structuredContent"]
+        assert [c["case_id"] for c in r["cases"]]==list(regressions.SUITES[option["label"]])
+    for name in forum_mcp.WRITES:
+        assert "choices" not in call(client,name,{},error="invalid_arguments")
+    for q in ("CSV duplicate headers and SQLite NOT IN NULL","SQLite","1900 date system"):
+        for item in call(client,"search",{"query":q})["items"]:
+            assert "example" not in item.get("verification",{})
+
+
+def test_out_of_scope_neighbors(remote):
+    import regressions
+    client,_=remote
+    publish(client)
+    for q in ("SQLite WHERE status IS NOT NULL","SQLite COUNT DISTINCT filter groups HAVING",
+              "SQLite unix seconds to local date timezone","Python remove None from nested list keep zero recursively",
+              "Python splitlines CRLF keepends","Python argparse boolean string false",
+              "Python split quoted key value on first equals","Python locale casefold compare Turkish",
+              "Python monthrange last business day of month","Python bisect inclusive range count descending list"):
+        assert not regressions.matches(q),q
+        assert not call(client,"search",{"query":q})["items"],q
