@@ -30,17 +30,30 @@ nav [aria-current]::after {bottom:0}
 .question-row p {margin-top:5px}
 .pages,.nothing {display:flex;align-items:center;justify-content:center;gap:14px;margin-top:20px}
 .nothing {min-height:130px}
-.legend {color:var(--text);font-size:13px;gap:16px}
-.series::before {content:"";display:inline-block;width:9px;height:9px;margin-inline-end:6px;background:var(--color);border-radius:3px}
-.s0 {--color:var(--mint);fill:var(--color)}
-.s1 {--color:var(--blue);fill:var(--color)}
-.s2 {--color:#e9ab47;fill:var(--color)}
-.bars {display:flex;justify-content:space-around;margin:22px 0 0;list-style:none;padding:0}
-.bars li {flex:1;min-width:0;color:#627389;text-align:center;font-size:11px}
-.bars li:hover {background:var(--bg)}
-.bars svg {display:block;width:min(100%,48px);height:170px;margin:auto}
-.bars span {display:block;white-space:nowrap;border-top:1px solid #dde5ed;padding-top:9px;min-height:28px;text-indent:0}
-.bars li:has(span:not(:empty)) {min-width:32px}
+.activity-chart {display:flex;flex-direction:column}
+.activity-chart h2 {margin:0}
+.activity-chart time {font-size:13px;color:#52657a;white-space:nowrap}
+.activity-chart .legend {gap:6px 18px;margin:12px 0 18px}
+.series {display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text);min-height:30px;border-radius:5px}
+.series::before {content:"";width:18px;height:3px;background:var(--color);border-radius:2px;flex:none}
+.series bdi {color:var(--ink);font-weight:630}
+.series[aria-pressed=false] {text-decoration:line-through;color:#657587}
+.series[aria-pressed=false]::before {background:#b8c4cf}
+.series[aria-disabled=true] {cursor:default}
+.s0 {--color:#079883}
+.s1 {--color:#507ceb}
+.s2 {--color:#dc8b1d}
+.plot {min-width:0;flex:1;min-height:218px;position:relative;touch-action:pan-y pinch-zoom}
+.plot[role=slider] {cursor:crosshair}
+.plot svg {display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.plot text {font-size:11px;fill:#60738a}
+.plot line {stroke:#e4eaf0;stroke-dasharray:4 4}
+.plot line:first-child {stroke:#d6dfe8;stroke-dasharray:none}
+.plot polyline {stroke:var(--color);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;fill:none}
+.plot circle {fill:white;stroke:var(--color);stroke-width:2}
+.plot .cursor line {stroke:#acbac8;stroke-dasharray:3 4}
+.plot .cursor circle {fill:var(--color);stroke:white;stroke-width:1.5}
+.plot:focus-visible,.series:focus-visible {outline:2px solid var(--teal);outline-offset:3px}
 .kpi {overflow-wrap:anywhere}
 [dir=rtl] .tile {float:left}
 [dir=rtl] select {background-position:left 10px center;padding:0 13px 0 32px}
@@ -61,7 +74,8 @@ nav [aria-current]::after {bottom:0}
   #controls select,#controls input,#controls button {font-size:13px}
   #controls input {max-width:none}
   .pages {gap:10px}
-  .bars svg {height:135px}
-  .bars li:has(span:not(:empty)) {min-width:28px}
-  .bars li {font-size:10px}
+  .plot {min-height:178px}
+  .activity-chart .legend {gap:4px 14px;margin:8px 0 14px}
+  .series {font-size:12px;gap:5px}
+  .series::before {width:13px}
 }

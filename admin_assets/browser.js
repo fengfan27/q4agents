@@ -53,21 +53,128 @@ function measures(rows) {
     `<div><dt>${esc(key)}</dt><dd>${value}</dd></div>`).join("")+"</dl>";
 }
 
-// Bars compare daily counts on a common scale. Keep the chart chronological in RTL too.
-function trend(rows,fields) {
-  const labels=fields.map(([key,label],i)=>`<span class="series s${i}">${esc(label)}</span>`).join("");
-  const high=Math.max(1,...rows.flatMap(r=>fields.map(([key])=>r[key])));
-  const bars=rows.map((row,i)=>{
-    const day=row.day || row.label;
-    const info=day+" · "+fields.map(([key,label])=>label+" "+num(row[key])).join(" · ");
-    const rects=fields.map(([key],j)=>{
-      const height=row[key] ? Math.max(2,Math.round(124*row[key]/high)) : 0;
-      return `<rect class="s${j}" x="${2+10*j}" y="${128-height}" width="8" height="${height}" rx="2"/>`;
+// Chronological axis even in RTL. SVG and hit testing share the same pixel scale.
+let trendSize;
+function trend() {
+  return `<section class="panel box activity-chart">
+    <div class="panel-head"><h2>${esc(t.activity)}</h2><time></time></div>
+    <div class="legend"></div><div class="plot" dir="ltr"></div>
+  </section>`;
+}
+
+function drawTrend(data) {
+  const panel=document.querySelector(".activity-chart");
+  if (!panel) return;
+  const plot=panel.querySelector(".plot"), legend=panel.querySelector(".legend"), date=panel.querySelector("time");
+  const fields=tab==="overview" ? [["questions",t.questions],["answers",t.answers],["discussion",t.topics]]
+    : [["requests",t.requests],["known_calls",t.calls],["searches",t.searches]];
+  const rows=data.daily.slice(-Number(filter.days));
+  if (!rows.length) { plot.innerHTML=empty(); return; }
+  const days=rows.map(r=>r.day || r.label);
+  // Traffic is zero-padded before collection began. Leave those days unplotted.
+  const since=data.started_at ? new Date(Date.parse(data.started_at)+8*3600000).toISOString().slice(0,10) : "";
+  const first=days.findIndex(day=>day>=since), last=days.length-1;
+  if (first<0) { plot.innerHTML=empty(); return; }
+  const stamp=new Intl.DateTimeFormat(lang,{dateStyle:"medium",timeZone:"UTC"});
+  const active=new Set(fields.map((_,i)=>i));
+  let selected=last, left, width, x, y;
+  legend.innerHTML=fields.map(([,label],i)=>
+    `<button type="button" aria-pressed="true" class="series s${i}"><span>${esc(label)}</span><bdi></bdi></button>`).join("");
+  const buttons=[...legend.children];
+  const value=(i,j)=>rows[i][fields[j][0]];
+  const visible=()=>fields.map((_,i)=>i).filter(i=>active.has(i));
+  plot.setAttribute("role",last?"slider":"img");
+  plot.setAttribute("aria-label",t.activity);
+  if (last) {
+    plot.tabIndex=0;
+    plot.setAttribute("aria-valuemin","1");
+    plot.setAttribute("aria-valuemax",last+1);
+  }
+  function show(i) {
+    selected=i;
+    date.dateTime=days[i];
+    date.textContent=stamp.format(new Date(days[i]));
+    const details=fields.map(([,label],j)=>{
+      const count=i<first?"—":num(value(i,j));
+      buttons[j].querySelector("bdi").textContent=count;
+      return label+" "+count;
+    });
+    const info=[date.textContent,...details].join(" · ");
+    if (last) {
+      plot.setAttribute("aria-valuenow",i+1);
+      plot.setAttribute("aria-valuetext",info);
+    } else plot.setAttribute("aria-label",info);
+    const lines=visible();
+    const dots=lines.map((j,k)=>{
+      const pos=y(value(i,j));
+      // Concentric markers keep equal or very close counts visible.
+      const overlaps=lines.slice(k+1).filter(n=>Math.abs(y(value(i,n))-pos)<5).length;
+      return `<circle class="s${j}" cx="${x(i)}" cy="${pos}" r="${4+3*overlaps}"/>`;
     }).join("");
-    const stamp=rows.length<=7 || i%6===0 || i===rows.length-1 ? day.slice(5).replace("-","/") : "";
-    return `<li title="${esc(info)}"><svg role="img" aria-label="${esc(info)}" viewBox="0 0 32 128" preserveAspectRatio="none">${rects}</svg><span>${stamp}</span></li>`;
-  }).join("");
-  return section(t.activity,`<div class="legend">${labels}</div><ol class="bars" dir="ltr">${bars}</ol>`);
+    plot.querySelector(".cursor").innerHTML=
+      `<line x1="${x(i)}" x2="${x(i)}" y1="10" y2="${y(0)}"/>`+(i<first?"":dots);
+  }
+  function draw() {
+    width=plot.clientWidth;
+    if (!width) return;
+    const height=plot.clientHeight, bottom=height-30, right=width-19;
+    const lines=visible(), high=Math.max(...rows.slice(first).flatMap(row=>lines.map(j=>row[fields[j][0]])));
+    const base=10**Math.floor(Math.log10(Math.max(1,high/4)));
+    const step=base*[1,2,5,10].find(n=>n*base*4>=high);
+    const ticks=Math.max(1,Math.ceil(high/step));
+    left=Math.max(26,num(step*ticks).length*7+13);
+    x=i=>last?left+(right-left)*i/last:(left+right)/2;
+    y=n=>bottom-(bottom-12)*n/(step*ticks);
+    const grid=Array.from({length:ticks+1},(_,i)=>{
+      const pos=y(i*step);
+      return `<line x1="${left}" x2="${right}" y1="${pos}" y2="${pos}"/>
+        <text x="${left-10}" y="${pos+4}" text-anchor="end">${num(i*step)}</text>`;
+    }).join("");
+    const intervals=Math.min(last,Math.max(1,Math.floor((right-left)/56)));
+    const labels=Array.from({length:intervals+1},(_,k)=>{
+      const i=intervals?Math.round(k*last/intervals):0;
+      return `<text x="${x(i)}" y="${height-6}" text-anchor="middle">${esc(days[i].slice(5).replace("-","/"))}</text>`;
+    }).join("");
+    const series=lines.map((j,index)=>{
+      // Leave the lower stroke visible when multiple series share a baseline.
+      const overlaps=lines.slice(0,index).filter(other=>rows.slice(first).every(row=>
+        Math.abs(y(row[fields[j][0]])-y(row[fields[other][0]]))<3));
+      const dash=overlaps.length ? `stroke-dasharray="6 12" stroke-dashoffset="${-6*overlaps.length}"` : "";
+      const points=days.slice(first).map((_,k)=>`${x(first+k)},${y(value(first+k,j))}`).join(" ");
+      const marks=last<=6 || first===last ? days.slice(first).map((_,k)=>
+        `<circle cx="${x(first+k)}" cy="${y(value(first+k,j))}" r="3"/>`).join("") : "";
+      return `<g class="s${j}"><polyline points="${points}" ${dash}/>${marks}</g>`;
+    }).join("");
+    plot.innerHTML=`<svg aria-hidden="true" width="${width}" height="${height}">${grid}${labels}${series}
+      <g class="cursor"></g></svg>`;
+    show(selected);
+  }
+  buttons.forEach((button,j)=>button.onclick=()=>{
+    if (active.has(j)) {
+      if (active.size===1) return;
+      active.delete(j);
+    } else active.add(j);
+    buttons.forEach((b,k)=>{
+      b.setAttribute("aria-pressed",active.has(k));
+      b.setAttribute("aria-disabled",active.size===1 && active.has(k));
+    });
+    draw();
+  });
+  plot.onpointermove=plot.onpointerdown=e=>{
+    if (!width || !last) return;
+    const ratio=(e.clientX-plot.getBoundingClientRect().left-left)/(width-19-left);
+    const i=Math.min(last,Math.max(0,Math.round(ratio*last)));
+    if (i!==selected) show(i);
+  };
+  plot.onkeydown=e=>{
+    const target={ArrowLeft:selected-1,ArrowRight:selected+1,ArrowDown:selected-1,ArrowUp:selected+1,Home:0,End:last};
+    if (!Object.hasOwn(target,e.key)) return;
+    e.preventDefault();
+    show(Math.max(0,Math.min(last,target[e.key])));
+  };
+  draw();
+  trendSize=new ResizeObserver(draw);
+  trendSize.observe(plot);
 }
 
 function titleLink(row) {
@@ -88,7 +195,7 @@ function overview(d) {
     [t.answers,m.answers,"answer",t.accepted+" · "+num(m.accepted_questions)],
     [t.topics,m.topics,"forum",t.posts+" · "+num(m.posts)]
   ]);
-  const chart=trend(d.daily.slice(-Number(filter.days)),[["questions",t.questions],["answers",t.answers],["discussion",t.topics]]);
+  const chart=trend();
   const recent=d.questions.map(r=>`<div class="question-row">${titleLink(r)}<p class="muted">
     <bdi>${esc(r.handle)}</bdi> · ${t.answers} ${num(r.answer_count)}</p></div>`).join("");
   return stats+`<div class="charts">${chart}${section(t.contributors,authors(d.contributors))}</div>
@@ -111,7 +218,7 @@ function traffic(d) {
     [t.index,num(a.skill_index)],[t.downloads,num(a.skill_read)],[t.pages,num((a.case_page||0)+(a.library||0))],
     [t.samples,num(a.case_read)],["MCP · "+t.hits,num(a.mcp_data)],[t.via,num(a.via_skill)],[t.misses,num(a.no_match)]
   ])+`<p class="muted">${t.collected} · ${esc(String(d.tasks_since).slice(0,10))}</p>`);
-  const chart=trend(d.daily,[["requests",t.requests],["known_calls",t.calls],["searches",t.searches]]);
+  const chart=trend();
   const tools=table(["MCP",t.calls,t.failed],d.tools.map(r=>[`<bdi>${esc(r.label)}</bdi>`,num(r.requests),num(r.failed)]));
   const group=rows=>rows.length ? measures(rows.map(r=>[Object.hasOwn(t,r.label)?t[r.label]:r.label,num(r.requests)])) : empty();
   const methods=Object.entries(d.protocol).map(([name,count])=>[name==="unclassified"?t.unknown:name,num(count)]);
@@ -145,6 +252,7 @@ function controls() {
 }
 
 async function render() {
+  trendSize?.disconnect();
   const id=++version;
   const selected=location.hash.slice(1);
   tab=Object.hasOwn(tabs,selected)?selected:"overview";
@@ -180,6 +288,7 @@ async function render() {
     if (id!==version) return;
     if (data.updated_at) $("meta").textContent=t.read+" · "+dated(data.updated_at)+" UTC+8";
     $("results").innerHTML=tab==="overview"?overview(data):tab==="traffic"?traffic(data):listing(data);
+    drawTrend(data);
     if ($("prev")) {
       $("prev").onclick=()=>{filter.page--;render();};
       $("next").onclick=()=>{filter.page++;render();};
