@@ -62,6 +62,27 @@ function trend() {
   </section>`;
 }
 
+// Use all collected days, even when a line is toggled off, to keep axis membership stable.
+function trendAxes(peaks) {
+  // Prefer requests vs. calls/searches, or Q&A vs. discussions. If peaks
+  // differ by at least 4x, split at the widest gap to expose low counts.
+  const sorted=peaks.filter(n=>n>0).sort((a,b)=>b-a);
+  let gap=4, cutoff;
+  for (let i=1;i<sorted.length;i++) {
+    const ratio=sorted[i-1]/sorted[i];
+    if (ratio>=gap) { gap=ratio; cutoff=sorted[i]; }
+  }
+  if (cutoff===undefined) return tab==="traffic" ? [0,1,1] : [0,0,1];
+  return peaks.map(n=>n>cutoff?0:1);
+}
+
+// Four shared grid intervals, with independent whole-number scales.
+function trendLimit(high) {
+  if (high<=2) return 2;
+  const base=10**Math.max(0,Math.floor(Math.log10(high/4)));
+  return 4*base*Math.ceil(high/(4*base));
+}
+
 function drawTrend(data) {
   const panel=document.querySelector(".activity-chart");
   if (!panel) return;
@@ -77,12 +98,19 @@ function drawTrend(data) {
   if (first<0) { plot.innerHTML=empty(); return; }
   const stamp=new Intl.DateTimeFormat(lang,{dateStyle:"medium",timeZone:"UTC"});
   const active=new Set(fields.map((_,i)=>i));
-  let selected=last, left, width, x, y;
-  legend.innerHTML=fields.map(([,label],i)=>
-    `<button type="button" aria-pressed="true" class="series s${i}"><span>${esc(label)}</span><bdi></bdi></button>`).join("");
-  const buttons=[...legend.children];
+  let selected=last, left, right, x, y, bottom;
   const value=(i,j)=>rows[i][fields[j][0]];
   const visible=()=>fields.map((_,i)=>i).filter(i=>active.has(i));
+  const peaks=fields.map(([key])=>Math.max(...rows.slice(first).map(row=>row[key])));
+  const axis=trendAxes(peaks), titles=[t.leftAxis,t.rightAxis];
+  legend.dir="ltr"; // Left and right refer to physical sides, including in RTL locales.
+  legend.innerHTML=titles.map((title,side)=>
+    `<div class="axis-group" role="group" aria-label="${esc(title)}" dir="${document.documentElement.dir}">
+      <span class="axis-label">${esc(title)}</span>`+
+    fields.map(([,label],j)=>axis[j]===side ?
+      `<button type="button" aria-pressed="true" class="series s${j}"><span>${esc(label)}</span><bdi></bdi></button>` : "").join("")+
+    "</div>").join("");
+  const buttons=fields.map((_,j)=>legend.querySelector(".s"+j));
   plot.setAttribute("role",last?"slider":"img");
   plot.setAttribute("aria-label",t.activity);
   if (last) {
@@ -97,7 +125,7 @@ function drawTrend(data) {
     const details=fields.map(([,label],j)=>{
       const count=i<first?"—":num(value(i,j));
       buttons[j].querySelector("bdi").textContent=count;
-      return label+" "+count;
+      return titles[axis[j]]+" · "+label+" "+count;
     });
     const info=[date.textContent,...details].join(" · ");
     if (last) {
@@ -106,29 +134,37 @@ function drawTrend(data) {
     } else plot.setAttribute("aria-label",info);
     const lines=visible();
     const dots=lines.map((j,k)=>{
-      const pos=y(value(i,j));
+      const pos=y(j,value(i,j));
       // Concentric markers keep equal or very close counts visible.
-      const overlaps=lines.slice(k+1).filter(n=>Math.abs(y(value(i,n))-pos)<5).length;
+      const overlaps=lines.slice(k+1).filter(n=>Math.abs(y(n,value(i,n))-pos)<5).length;
       return `<circle class="s${j}" cx="${x(i)}" cy="${pos}" r="${4+3*overlaps}"/>`;
     }).join("");
     plot.querySelector(".cursor").innerHTML=
-      `<line x1="${x(i)}" x2="${x(i)}" y1="10" y2="${y(0)}"/>`+(i<first?"":dots);
+      `<line x1="${x(i)}" x2="${x(i)}" y1="10" y2="${bottom}"/>`+(i<first?"":dots);
   }
   function draw() {
-    width=plot.clientWidth;
+    const width=plot.clientWidth;
     if (!width) return;
-    const height=plot.clientHeight, bottom=height-30, right=width-19;
-    const lines=visible(), high=Math.max(...rows.slice(first).flatMap(row=>lines.map(j=>row[fields[j][0]])));
-    const base=10**Math.floor(Math.log10(Math.max(1,high/4)));
-    const step=base*[1,2,5,10].find(n=>n*base*4>=high);
-    const ticks=Math.max(1,Math.ceil(high/step));
-    left=Math.max(26,num(step*ticks).length*7+13);
+    const height=plot.clientHeight, lines=visible();
+    bottom=height-30;
+    const limits=titles.map((_,side)=>{
+      const group=lines.filter(j=>axis[j]===side);
+      return group.length ? trendLimit(Math.max(...group.map(j=>peaks[j]))) : 0;
+    });
+    const margin=n=>n ? Math.max(26,num(n).length*7+12) : 19;
+    left=margin(limits[0]);
+    right=width-margin(limits[1]);
     x=i=>last?left+(right-left)*i/last:(left+right)/2;
-    y=n=>bottom-(bottom-12)*n/(step*ticks);
-    const grid=Array.from({length:ticks+1},(_,i)=>{
-      const pos=y(i*step);
-      return `<line x1="${left}" x2="${right}" y1="${pos}" y2="${pos}"/>
-        <text x="${left-10}" y="${pos+4}" text-anchor="end">${num(i*step)}</text>`;
+    const level=fraction=>bottom-(bottom-12)*fraction;
+    y=(j,n)=>level(n/limits[axis[j]]);
+    const grid=Array.from({length:5},(_,i)=>{
+      const pos=level(i/4);
+      const ticks=limits.map((limit,side)=>{
+        const tick=limit*i/4;
+        if (!limit || !Number.isInteger(tick)) return "";
+        return `<text x="${side?right+9:left-9}" y="${pos+4}" text-anchor="${side?"start":"end"}">${num(tick)}</text>`;
+      }).join("");
+      return `<line x1="${left}" x2="${right}" y1="${pos}" y2="${pos}"/>${ticks}`;
     }).join("");
     const intervals=Math.min(last,Math.max(1,Math.floor((right-left)/56)));
     const labels=Array.from({length:intervals+1},(_,k)=>{
@@ -138,11 +174,11 @@ function drawTrend(data) {
     const series=lines.map((j,index)=>{
       // Leave the lower stroke visible when multiple series share a baseline.
       const overlaps=lines.slice(0,index).filter(other=>rows.slice(first).every(row=>
-        Math.abs(y(row[fields[j][0]])-y(row[fields[other][0]]))<3));
+        Math.abs(y(j,row[fields[j][0]])-y(other,row[fields[other][0]]))<3));
       const dash=overlaps.length ? `stroke-dasharray="6 12" stroke-dashoffset="${-6*overlaps.length}"` : "";
-      const points=days.slice(first).map((_,k)=>`${x(first+k)},${y(value(first+k,j))}`).join(" ");
+      const points=days.slice(first).map((_,k)=>`${x(first+k)},${y(j,value(first+k,j))}`).join(" ");
       const marks=last<=6 || first===last ? days.slice(first).map((_,k)=>
-        `<circle cx="${x(first+k)}" cy="${y(value(first+k,j))}" r="3"/>`).join("") : "";
+        `<circle cx="${x(first+k)}" cy="${y(j,value(first+k,j))}" r="3"/>`).join("") : "";
       return `<g class="s${j}"><polyline points="${points}" ${dash}/>${marks}</g>`;
     }).join("");
     plot.innerHTML=`<svg aria-hidden="true" width="${width}" height="${height}">${grid}${labels}${series}
@@ -161,8 +197,8 @@ function drawTrend(data) {
     draw();
   });
   plot.onpointermove=plot.onpointerdown=e=>{
-    if (!width || !last) return;
-    const ratio=(e.clientX-plot.getBoundingClientRect().left-left)/(width-19-left);
+    if (!(right>left) || !last) return;
+    const ratio=(e.clientX-plot.getBoundingClientRect().left-left)/(right-left);
     const i=Math.min(last,Math.max(0,Math.round(ratio*last)));
     if (i!==selected) show(i);
   };

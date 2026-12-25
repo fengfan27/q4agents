@@ -33,10 +33,14 @@ nav [aria-current]::after {bottom:0}
 .activity-chart {display:flex;flex-direction:column}
 .activity-chart h2 {margin:0}
 .activity-chart time {font-size:13px;color:#52657a;white-space:nowrap}
-.activity-chart .legend {gap:6px 18px;margin:12px 0 18px}
+.activity-chart .legend {justify-content:space-between;gap:4px 18px;margin:12px 0 18px}
+.axis-group {display:flex;flex-wrap:wrap;gap:2px 14px;align-items:center;min-width:0}
+.axis-group:last-child {margin-left:auto;justify-content:flex-end}
+.axis-group[dir=rtl]:last-child {justify-content:flex-start}
+.axis-label {color:#52657a;font-size:12px;font-weight:550;background:#f0f4f8;padding:3px 7px;border-radius:5px}
 .series {display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text);min-height:30px;border-radius:5px}
 .series::before {content:"";width:18px;height:3px;background:var(--color);border-radius:2px;flex:none}
-.series bdi {color:var(--ink);font-weight:630}
+.series bdi {font-variant-numeric:tabular-nums;color:var(--ink);font-weight:630}
 .series[aria-pressed=false] {text-decoration:line-through;color:#657587}
 .series[aria-pressed=false]::before {background:#b8c4cf}
 .series[aria-disabled=true] {cursor:default}
