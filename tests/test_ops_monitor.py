@@ -100,3 +100,25 @@ def test_publication_in_existing_watch_expires_once(tmp_path):
     assert not state and len(reports)==1
     report=(tmp_path/"fixture.md").read_text()
     assert "75.0%" in report and "访客新帖 1 条" in report and "无调用，证据不足" in report
+
+
+def test_one_launch_watch_preserves_two_outcomes(tmp_path):
+    state={}
+    mcp=release(id="task-mcp-1218",metric="mcp_data")
+    skill=release(id="skills-1218",metric="via_skill")
+    for item in (mcp,skill):
+        ops.add(state,tmp_path,item)
+    ops.advance(state,tmp_path,date(2027,1,1),{"2026-12-31":{"mcp_data":2,"via_skill":0}})
+    ops.combine_task_entrypoints(state)
+    ops.combine_task_entrypoints(state)
+    assert len(state)==1
+    ops.add(state,tmp_path,mcp)
+    with pytest.raises(ValueError):
+        ops.add(state,tmp_path,skill)
+    assert ops.advance(state,tmp_path,date(2027,1,1),{})==[]
+    days={"2027-01-01":{"mcp_data":1,"via_skill":1}}
+    assert len(ops.advance(state,tmp_path,date(2027,1,2),days))==2
+    assert "合计 3。" in (tmp_path/"task-mcp-1218.md").read_text()
+    text=(tmp_path/"skills-1218.md").read_text()
+    assert "合计 1。" in text and "未达到" in text
+    assert not state and not ops.advance(state,tmp_path,date(2027,1,3),days)

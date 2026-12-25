@@ -666,3 +666,63 @@ def bisect_range(data):
     if low > high:
         return 0
     return bisect_right(nums, high) - bisect_left(nums, low)
+
+
+def json_media(s):
+    return s.partition(";")[0].strip(" \t").lower() == "application/json"
+
+
+def url_defrag(s):
+    from urllib.parse import urldefrag
+    return urldefrag(s).url
+
+
+def path_quote(s):
+    from urllib.parse import quote
+    return quote(s, safe="")
+
+
+def json_money(s):
+    import json
+    from decimal import Decimal
+    return format(json.loads(s, parse_float=Decimal), "f")
+
+
+def empty_sum(values):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE amounts(v INTEGER)")
+        db.executemany("INSERT INTO amounts VALUES (?)", [(v,) for v in values])
+        return db.execute("SELECT COALESCE(SUM(v), 0) FROM amounts").fetchone()[0]
+
+
+def concat_null(pair):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        return db.execute("SELECT COALESCE(?, '') || COALESCE(?, '')", pair).fetchone()[0]
+
+
+def dense_place(scores):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE scores(pos INTEGER, score INTEGER)")
+        db.executemany("INSERT INTO scores VALUES (?, ?)", enumerate(scores))
+        rows = db.execute("SELECT DENSE_RANK() OVER (ORDER BY score DESC) FROM scores ORDER BY pos")
+        return [row[0] for row in rows]
+
+
+def partial_batch(pair):
+    from itertools import batched
+    return [list(group) for group in batched(*pair)]
+
+
+def signed_byte(pair):
+    return int.from_bytes(bytes(pair), "little", signed=True)
+
+
+def even_median(values):
+    from statistics import median
+    return median(values) if values else None

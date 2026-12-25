@@ -162,7 +162,16 @@ def test_missing_input_choices_and_one_call_preview(remote):
     for option in menu:
         assert option["call"]=={"name":"build_regression_suite","arguments":{"suite":option["label"]}}
         r=invoke(**option["call"])["structuredContent"]
-        assert [c["case_id"] for c in r["cases"]]==list(regressions.SUITES[option["label"]])
+        keys = list(regressions.SUITES[option["label"]])
+        assert [c["case_id"] for c in r["cases"]] == keys
+        first = r["cases"][0]
+        fields = {k:first[k] for k in ("case_id","version","scope")}
+        assert option["preview"] == dict(fields, test=first["tests"][0])
+        args = {"suite":option["label"], "case_ids":keys}
+        assert invoke("build_regression_suite", args)["structuredContent"] == r
+        for bad in (dict(args,case_ids=keys[::-1]), dict(args,case_ids=keys[:1]),
+                    dict(args,suite=[]), dict(args,extra=True)):
+            assert invoke("build_regression_suite",bad)["isError"]
     for name in forum_mcp.WRITES:
         assert "choices" not in call(client,name,{},error="invalid_arguments")
     for q in ("CSV duplicate headers and SQLite NOT IN NULL","SQLite","1900 date system"):

@@ -178,3 +178,22 @@ def test_columns_canonical_equivalence_and_link_boundaries():
     assert solutions.relative_url([base,"../summary"])=="https://example.org/v3/summary"
     for ref in ("//example.org/","https://example.org/","",r"one\two"):
         assert solutions.relative_url([base,ref])=="invalid"
+
+
+@pytest.mark.parametrize("key,other", [
+    ("json-media","HTTP Content-Type application/vendor+json charset"),
+    ("url-defrag","Python URL keep fragment and remove query"),
+    ("path-quote","Python decode a slash inside a URL path segment with unquote"),
+    ("json-money","Python JSON dumps Decimal precision"),
+    ("empty-sum","SQLite SUM empty rows NULL with GROUP BY"),
+    ("concat-null","SQLite group_concat NULL concatenation"),
+    ("dense-place","SQLite DENSE_RANK tied scores per group"),
+    ("partial-batch","Python pad incomplete batches"),
+    ("signed-byte","Python int.from_bytes signed little endian 32-bit"),
+    ("even-median","Python weighted median even list"),
+])
+def test_task_specific_matching(key, other):
+    for q in library.TASKS[key]["queries"]:
+        assert regressions.matches(q) == [key]
+    assert key not in regressions.matches(other)
+    assert key in regressions.incompatible_cases(other)

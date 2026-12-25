@@ -242,8 +242,10 @@ def add(state, folder, item):
         raise ValueError("使用量的目标必须大于零")
     start=date.fromisoformat(item["deployed"])+DAY
     entry=dict(item,start=str(start),end=str(start+(item["days"]-1)*DAY),observed={},exposures={})
+    if any(w.get("skill",{}).get("id")==ident for w in state.values()):
+        raise ValueError("该指标已并入同一版本的任务 MCP 观察项")
     if ident in state:
-        existing = {k:v for k,v in state[ident].items() if k not in ("evidence","initial_sha","publication","publication_tables")}
+        existing = {k:v for k,v in state[ident].items() if k not in ("evidence","initial_sha","publication","publication_tables","skill")}
         if dict(existing,observed={},exposures={})!=entry:
             raise ValueError("同编号已有观察任务，不能重置截止日")
         return
@@ -252,6 +254,15 @@ def add(state, folder, item):
     if len(state)>=LIMIT:
         raise ValueError("观察位已满。先处理到期、已回滚或已合并的观察项并撰写结论")
     state[ident]=entry
+
+
+def combine_task_entrypoints(state):
+    """One launch watch, two independent adoption signals and expiry reports."""
+    mcp, skill = state.get("task-mcp-1218"), state.get("skills-1218")
+    if (mcp and skill and "skill" not in mcp and mcp["metric"]=="mcp_data"
+            and skill["metric"]=="via_skill"
+            and all(mcp[k]==skill[k] for k in ("sha","deployed","start","end","days"))):
+        mcp["skill"]=state.pop(skill["id"])
 
 
 def register_batch(state, folder, item, today):
@@ -269,6 +280,7 @@ def register_batch(state, folder, item, today):
                 and re.fullmatch(r"[a-f0-9]{7,40}",item["sha"])):
             old.update(initial_sha=old["sha"],sha=item["sha"],title=item["title"])
             return
+    combine_task_entrypoints(state)
     add(state,folder,item)
 
 
@@ -294,6 +306,9 @@ def close(state,folder,ident,today,reason=None):
         result="达到预设取用或参与信号门槛。保留改进，结束专项监控。"
     else:
         result="未达到预设信号门槛。停止专项监控，不扩大投入。"
+    if "skill" in w:
+        skill=w["skill"]
+        close({skill["id"]:skill},folder,skill["id"],today,reason)
     path=folder/(ident+".md")
     lines=["# "+w["title"]+" · 结项报告","",f"结项于 {today} · 部署 {w['sha']} · 北京时间",
            f"计划观察 {w['start']} 至 {w['end']}。已覆盖 {n}/{w['days']} 天。",
@@ -321,6 +336,11 @@ def close(state,folder,ident,today,reason=None):
 def advance(state,folder,today,days,traffic=None):
     closed=[]
     for ident,w in list(state.items()):
+        skill=w.get("skill")
+        if skill:
+            skill["observed"].update({day:r["via_skill"] for day,r in days.items()
+                                      if skill["start"]<=day<=skill["end"] and day<str(today)
+                                      and r.get("via_skill") is not None})
         evidence=batch_activity(traffic or {},w) if "batch" in w else None
         for day,r in days.items():
             if w["start"]<=day<=w["end"] and day<str(today) and r.get(w["metric"]) is not None:
@@ -342,6 +362,8 @@ def advance(state,folder,today,days,traffic=None):
                 w["observed"][day]=r[w["metric"]]
         if w["end"]<str(today):
             closed.append(close(state,folder,ident,today))
+            if skill:
+                closed.append(str(folder/(skill["id"]+".md")))
     return closed
 
 
@@ -408,7 +430,8 @@ def main():
         out["active"]=[dict(id=i,metric=w["metric"],start=w["start"],end=w["end"],
                             goal="at_most" if w["metric"] in FAILURES else "at_least",
                             days_observed=len(w["observed"]),total=sum(w["observed"].values()) if w["observed"] else None,
-                            target=w["target"]) for i,w in state.items()]
+                            target=w["target"],
+                            **({"skill":w["skill"]} if "skill" in w else {})) for i,w in state.items()]
         out["qa_batches"]=[batch_summary(w) for w in state.values() if "batch" in w]
         # Re-runs still surface today's conclusions without reopening the watches.
         out["reports_today"]=[str(p) for p in sorted(ROOT.glob("*.md"))

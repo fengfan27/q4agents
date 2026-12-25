@@ -84,7 +84,7 @@ for name, description in regressions.TASKS.items():
 VALIDATORS = {t.name:Draft202012Validator(t.input_schema) for t in TOOLS}
 
 SUITE_TOOLS = [
-    tool("list_test_suites", "List named test suites with reusable choices[].call and individual cases with titles. Only use a call if its label fits.", {}),
+    tool("list_test_suites", "List named test suites with one data-only preview per choice, reusable choices[].call and individual cases with titles. Only use a call if its label fits.", {}),
     tool("build_regression_suite", "Get versioned local tests, expected outputs, fixes and Q&A links. Supply ONE of query, queries, suite or 1-8 unique case_ids. Use queries for 2-8 separate symptoms. Any unresolved input blocks the whole batch. Use query for a case ID, task question ID, one symptom (CSV duplicate header) or a named workflow (SQL reporting edge cases). Check for candidates or no_match before reading cases. No uploads.", {
         "query":dict(SYMPTOM,description="One symptom, exact case ID, task question ID or workflow test request. Never include private data."),
         "queries":{"type":"array","items":SYMPTOM,"minItems":2,"maxItems":8,
@@ -419,6 +419,12 @@ def suite_server(incoming):
         if params.name not in SUITE_VALIDATORS:
             raise MCPError(code=types.INVALID_PARAMS,message="Unknown suite tool. Use tools/list.")
         args = params.arguments or {}
+        # Clients sometimes echo both catalog fields. Accept only the exact ordered list.
+        label = args.get("suite")
+        if (params.name == "build_regression_suite" and args.keys() == {"suite", "case_ids"}
+                and isinstance(label, str) and label in regressions.SUITES
+                and args["case_ids"] == list(regressions.SUITES[label])):
+            args = {"suite":label}
         if not SUITE_VALIDATORS[params.name].is_valid(args):
             error = suite_argument_error(params.name,args)
             category = error["reason"]

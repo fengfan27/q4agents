@@ -1,0 +1,590 @@
+{
+  "json-media": {
+    "intent": "recognize-exact-json-media-type-ignoring-parameters",
+    "tags": [
+      "HTTP",
+      "JSON",
+      "headers"
+    ],
+    "zh": {
+      "title": "HTTP Content-Type 带 charset 时如何判断 application/json？",
+      "question": "接口约定只接受 application/json。参数和大小写可不同，其他子类型不接受。缺字段用空串表示。",
+      "answer": "对单个合法字段在第一个分号前截取媒体类型，去掉两侧空格和制表符，再按 ASCII 小写比较。直接比较整行会漏掉参数形式。不要用前缀匹配。类型声明不能证明正文有效。"
+    },
+    "en": {
+      "title": "HTTP Content-Type application/json with charset fails an equality check",
+      "question": "Route responses only for application/json, regardless of casing or parameters. Use an empty string for an absent header.",
+      "answer": "For a single valid field, split at the first semicolon, strip outer spaces and tabs and compare the lowercase media type exactly. A prefix check could also accept application/jsonp. Validate the body separately."
+    },
+    "scope": "One valid ASCII HTTP Content-Type or empty string. Exact application/json policy, no vendor suffix handling.",
+    "assumption": "Comparing the entire header to application/json suffices.",
+    "failure": "Parameters and case variants break raw equality.",
+    "source": "https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3.1",
+    "tests": [
+      {
+        "input": "application/json; charset=UTF-8",
+        "expect": true
+      },
+      {
+        "input": "Application/JSON",
+        "expect": true
+      },
+      {
+        "input": "application/jsonp",
+        "expect": false
+      },
+      {
+        "input": "application/problem+json",
+        "expect": false
+      },
+      {
+        "input": "",
+        "expect": false
+      }
+    ],
+    "queries": [
+      "HTTP Content-Type application/json with charset fails equality check",
+      "HTTP 响应 Content-Type 带 charset 怎么判断 application/json",
+      "Detect JSON media type with parameters in HTTP Content-Type"
+    ]
+  },
+  "url-defrag": {
+    "intent": "remove-url-fragment-preserve-query",
+    "tags": [
+      "Python",
+      "URL",
+      "urllib"
+    ],
+    "zh": {
+      "title": "Python 去掉 URL 片段时如何保留查询参数？",
+      "question": "为公开页面链接去掉井号锚点。保留重复查询键和已编码的井号，不解码路径。",
+      "answer": "用 urllib.parse.urldefrag(url).url。它分开片段，查询参数仍属于网址。先解码会把 %23 混同为分隔符。不要对依赖片段路由的应用擅自合并页面。"
+    },
+    "en": {
+      "title": "Python remove URL fragment without losing query parameters",
+      "question": "Drop anchors from document URLs. Retain repeated query keys and percent-encoded hashes.",
+      "answer": "Use urllib.parse.urldefrag(url).url. The query precedes the fragment. Decoding first can turn %23 into a delimiter. Avoid this deduplication policy for fragment-routed applications."
+    },
+    "scope": "Lowercase HTTPS document URLs with ASCII paths, no empty query delimiter, no URL validation or canonicalization.",
+    "assumption": "Stripping the query also removes just the anchor.",
+    "failure": "The query may distinguish different documents.",
+    "source": "https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.urldefrag",
+    "tests": [
+      {
+        "input": "https://example.org/p?a=1&a=2#abc",
+        "expect": "https://example.org/p?a=1&a=2"
+      },
+      {
+        "input": "https://example.org/%23#",
+        "expect": "https://example.org/%23"
+      },
+      {
+        "input": "https://example.org/?a=%23",
+        "expect": "https://example.org/?a=%23"
+      },
+      {
+        "input": "https://example.org/#a#b",
+        "expect": "https://example.org/"
+      }
+    ],
+    "queries": [
+      "Python remove URL fragment but preserve query string",
+      "Python 去掉 URL 的片段保留查询参数",
+      "Python urldefrag strip hash from URL without losing query"
+    ]
+  },
+  "path-quote": {
+    "intent": "percent-encode-one-raw-url-path-segment",
+    "tags": [
+      "Python",
+      "URL",
+      "quote"
+    ],
+    "zh": {
+      "title": "Python quote 如何编码单个 URL 路径段里的斜杠？",
+      "question": "把包含空格、加号、斜杠的原始标识符编码为一个路径段，按 UTF-8 输出。",
+      "answer": "用 urllib.parse.quote(value, safe='')。默认保留斜杠，空的 safe 会编码它。空格变为 %20，加号变为 %2B。只编码原始段，整条路径、已编码内容和点段另行处理。服务端还需支持编码后的斜杠。"
+    },
+    "en": {
+      "title": "Python quote leaves the slash inside a URL path segment",
+      "question": "Encode a single raw ID as a path segment in UTF-8, including spaces, plus signs and slashes.",
+      "answer": "Use urllib.parse.quote(value, safe=''). The default keeps slashes. This encodes spaces as %20 and plus as %2B. Apply once to raw data. Check that the server accepts encoded slashes."
+    },
+    "scope": "One raw Unicode string, excluding dot segments. Encoding only, no path validation or server routing.",
+    "assumption": "Default quote escapes every slash.",
+    "failure": "Its default safe set includes the path separator.",
+    "source": "https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.quote",
+    "tests": [
+      {
+        "input": "a/b+c",
+        "expect": "a%2Fb%2Bc"
+      },
+      {
+        "input": "a b",
+        "expect": "a%20b"
+      },
+      {
+        "input": "雪",
+        "expect": "%E9%9B%AA"
+      },
+      {
+        "input": "%2F",
+        "expect": "%252F"
+      },
+      {
+        "input": "",
+        "expect": ""
+      }
+    ],
+    "queries": [
+      "Python urllib quote slash inside a single URL path segment",
+      "Python quote 单个 URL 路径段如何编码斜杠",
+      "Python escape forward slash in URL path segment with quote safe"
+    ]
+  },
+  "json-money": {
+    "intent": "preserve-decimal-token-on-json-load",
+    "tags": [
+      "Python",
+      "JSON",
+      "Decimal"
+    ],
+    "zh": {
+      "title": "Python json.loads 用 Decimal 保留接口小数精度",
+      "question": "接口返回一个无指数的小数。希望原样保留小数位与尾零，输出定点文本。",
+      "answer": "在首次解码时传入 parse_float=Decimal，它得到原始数字文本。用 format(value, 'f') 返回定点形式。默认 float 可能舍入，事后再转 Decimal 无法恢复所有原始位数。整数字面量由 parse_int 处理。"
+    },
+    "en": {
+      "title": "Python JSON decimal precision loss with json.loads",
+      "question": "Read one fixed-point JSON number and emit decimal text preserving fractional digits and trailing zeros.",
+      "answer": "Set parse_float=Decimal when loading the original JSON. Then use format(value, 'f'). A binary float may already have lost digits before conversion. Integer tokens use parse_int instead."
+    },
+    "scope": "One valid JSON decimal token with a fractional part, no exponent, up to 40 digits. No arithmetic.",
+    "assumption": "Converting a decoded float back to decimal preserves its source scale.",
+    "failure": "Binary rounding and lost trailing zeros cannot generally be reversed.",
+    "source": "https://docs.python.org/3.12/library/json.html#json.load",
+    "tests": [
+      {
+        "input": "0.1200",
+        "expect": "0.1200"
+      },
+      {
+        "input": "1.00000000000000001",
+        "expect": "1.00000000000000001"
+      },
+      {
+        "input": "-0.00",
+        "expect": "-0.00"
+      },
+      {
+        "input": "27.5",
+        "expect": "27.5"
+      }
+    ],
+    "queries": [
+      "Python json loads parse_float Decimal avoid precision loss in decimal amounts",
+      "Python json.loads 用 Decimal 防止小数精度丢失",
+      "Python preserve decimal digits in JSON with parse_float"
+    ]
+  },
+  "empty-sum": {
+    "intent": "zero-for-empty-sqlite-sum",
+    "tags": [
+      "SQLite",
+      "SUM",
+      "NULL"
+    ],
+    "zh": {
+      "title": "SQLite SUM 空表返回 NULL，怎样显示零？",
+      "question": "报表对整数列求总和，跳过空值，没有有效数字就返回整数零。",
+      "answer": "用 COALESCE(SUM(v), 0)。没有非空输入时 SUM 返回 NULL。把 COALESCE 仅放在 SUM 内部无法解决零行情况。TOTAL 返回浮点数。带 GROUP BY 的查询若整组不存在还需先补组。"
+    },
+    "en": {
+      "title": "SQLite SUM returns NULL on empty input instead of zero",
+      "question": "Sum integer values while ignoring nulls. Return integer zero when no number is available.",
+      "answer": "Use COALESCE(SUM(v), 0). SUM returns NULL with no non-null input. Wrapping only individual rows cannot cover zero rows. TOTAL returns a float. Missing GROUP BY groups require a separate source of groups."
+    },
+    "scope": "SQLite scalar aggregate without GROUP BY, up to 1000 signed 32-bit integers or nulls.",
+    "assumption": "SUM(COALESCE(v,0)) covers an empty table.",
+    "failure": "No row exists on which to evaluate that inner expression.",
+    "source": "https://www.sqlite.org/lang_aggfunc.html#sumunc",
+    "tests": [
+      {
+        "input": [],
+        "expect": 0
+      },
+      {
+        "input": [
+          null,
+          null
+        ],
+        "expect": 0
+      },
+      {
+        "input": [
+          3,
+          null,
+          -4
+        ],
+        "expect": -1
+      },
+      {
+        "input": [
+          2,
+          2,
+          0
+        ],
+        "expect": 4
+      }
+    ],
+    "queries": [
+      "SQLite SUM returns NULL instead of zero for empty rows",
+      "SQLite SUM 空表返回 NULL 如何得到零",
+      "SQLite coalesce sum null on empty input"
+    ]
+  },
+  "concat-null": {
+    "intent": "join-two-nullable-sqlite-strings",
+    "tags": [
+      "SQLite",
+      "NULL",
+      "text"
+    ],
+    "zh": {
+      "title": "SQLite 拼接字符串遇到 NULL 整个结果变空怎么办？",
+      "question": "将两个可空的文本片段直接拼接。缺失片段视为空串，不插入分隔符。",
+      "answer": "分别使用 COALESCE(a,'') || COALESCE(b,'')。如果先拼接再替换 NULL，另一段有效文本也已经丢失。此规则只适用于业务上允许空串代替缺失值的场景。"
+    },
+    "en": {
+      "title": "SQLite concatenating text with NULL loses the other string",
+      "question": "Join two nullable text fragments with no separator. Missing fragments should contribute empty text.",
+      "answer": "Use COALESCE(a,'') || COALESCE(b,''). Replacing NULL only after concatenation discards the non-null part. Use this policy only when missing text may be treated as empty."
+    },
+    "scope": "Two SQLite text values or nulls. No separator, whitespace is significant.",
+    "assumption": "COALESCE(a || b, '') preserves present fragments.",
+    "failure": "NULL propagation discards the present operand first.",
+    "source": "https://www.sqlite.org/lang_corefunc.html#coalesce",
+    "tests": [
+      {
+        "input": [
+          null,
+          "ok"
+        ],
+        "expect": "ok"
+      },
+      {
+        "input": [
+          "A",
+          null
+        ],
+        "expect": "A"
+      },
+      {
+        "input": [
+          null,
+          null
+        ],
+        "expect": ""
+      },
+      {
+        "input": [
+          "a ",
+          "b"
+        ],
+        "expect": "a b"
+      }
+    ],
+    "queries": [
+      "SQLite concatenation with NULL makes the whole string null",
+      "SQLite 拼接字符串遇到 NULL 整个结果为空",
+      "SQLite concatenate nullable text with coalesce"
+    ]
+  },
+  "dense-place": {
+    "intent": "sqlite-gapless-tied-score-ranks",
+    "tags": [
+      "SQLite",
+      "DENSE_RANK",
+      "ranking"
+    ],
+    "zh": {
+      "title": "SQLite 并列名次不跳号，DENSE_RANK 怎么写？",
+      "question": "分数高的排在前面，同分同名次，下一档只加一。按输入顺序输出各条名次。",
+      "answer": "用 DENSE_RANK() OVER (ORDER BY score DESC)。窗口排序只放分数，加入唯一行号会打散并列。外层用原位置排序恢复输入顺序。RANK 会在并列后跳号。"
+    },
+    "en": {
+      "title": "SQLite DENSE_RANK vs RANK for tied scores without gaps",
+      "question": "Rank higher scores first, assigning equal ranks to ties and consecutive ranks to distinct scores. Return ranks in input order.",
+      "answer": "Use DENSE_RANK() OVER (ORDER BY score DESC). Keep unique row IDs out of the window ordering so ties remain peers. Sort the final rows by input position. RANK leaves gaps after ties."
+    },
+    "scope": "SQLite 3.25 or newer, one group of signed 32-bit scores without nulls.",
+    "assumption": "RANK always gives consecutive places.",
+    "failure": "RANK counts preceding rows when ties occurred.",
+    "source": "https://www.sqlite.org/windowfunctions.html",
+    "tests": [
+      {
+        "input": [
+          8,
+          10,
+          10,
+          4
+        ],
+        "expect": [
+          2,
+          1,
+          1,
+          3
+        ]
+      },
+      {
+        "input": [
+          1,
+          1
+        ],
+        "expect": [
+          1,
+          1
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          -1,
+          0,
+          -2
+        ],
+        "expect": [
+          2,
+          1,
+          3
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite DENSE_RANK vs RANK ties without gaps",
+      "SQLite 并列名次不跳号 DENSE_RANK",
+      "SQLite consecutive ranking tied scores dense_rank"
+    ]
+  },
+  "partial-batch": {
+    "intent": "retain-short-final-itertools-batch",
+    "tags": [
+      "Python",
+      "itertools",
+      "batch"
+    ],
+    "zh": {
+      "title": "Python itertools.batched 怎样保留最后不足一组的数据？",
+      "question": "把有序记录按固定正整数批量拆成子列表，不补位、不丢弃尾批。",
+      "answer": "Python 3.12 可用 itertools.batched，逐批产生元组，末批可以较短。示例转成列表便于核对。大输入可以直接逐批处理。用共享迭代器做普通 zip 分组会丢掉不满一组的记录。"
+    },
+    "en": {
+      "title": "Python itertools.batched keeps the last incomplete chunk",
+      "question": "Split records in order into groups of at most n, retaining the remainder and adding no padding.",
+      "answer": "In Python 3.12, itertools.batched yields tuples and the last may be shorter. Convert to lists for JSON or process each tuple as it arrives. Plain zip over repeated references to one iterator can discard the tail."
+    },
+    "scope": "Python 3.12, list of integers and batch size 1 to 1000.",
+    "assumption": "Every group must have exactly n items.",
+    "failure": "Discarding a short tail silently loses records.",
+    "source": "https://docs.python.org/3.12/library/itertools.html#itertools.batched",
+    "tests": [
+      {
+        "input": [
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          2
+        ],
+        "expect": [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            5
+          ]
+        ]
+      },
+      {
+        "input": [
+          [],
+          3
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            9
+          ],
+          9
+        ],
+        "expect": [
+          [
+            9
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            1,
+            2
+          ],
+          1
+        ],
+        "expect": [
+          [
+            1
+          ],
+          [
+            2
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      "Python itertools batched keep final incomplete chunk",
+      "Python itertools.batched 保留最后不足一组的数据",
+      "Python split into batches without dropping the remainder"
+    ]
+  },
+  "signed-byte": {
+    "intent": "decode-little-endian-signed-word",
+    "tags": [
+      "Python",
+      "bytes",
+      "binary"
+    ],
+    "zh": {
+      "title": "Python int.from_bytes 读取小端有符号负数",
+      "question": "读取传感器导出的两个字节，低字节在前，按 16 位补码解释。",
+      "answer": "用 int.from_bytes(bytes(pair), 'little', signed=True)。只指定小端仍默认无符号。例如低位 254、高位 255 的无符号结果为 65534，补码解释需减去 65536。"
+    },
+    "en": {
+      "title": "Python int.from_bytes for signed little endian 16-bit values",
+      "question": "Decode a two-byte sensor reading. The low byte comes first and the number is signed two's complement.",
+      "answer": "Use int.from_bytes(bytes(pair), 'little', signed=True). Byte order alone leaves the default unsigned. For example [254,255] has unsigned value 65534, so subtract 65536 to get -2."
+    },
+    "scope": "Two integer octets 0 to 255 in little-endian order. No scaling or unit inference.",
+    "assumption": "Byte order alone determines signedness.",
+    "failure": "Without signed=True high-bit values appear as large nonnegative readings.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#int.from_bytes",
+    "tests": [
+      {
+        "input": [
+          254,
+          255
+        ],
+        "expect": -2
+      },
+      {
+        "input": [
+          0,
+          128
+        ],
+        "expect": -32768
+      },
+      {
+        "input": [
+          255,
+          127
+        ],
+        "expect": 32767
+      },
+      {
+        "input": [
+          1,
+          0
+        ],
+        "expect": 1
+      },
+      {
+        "input": [
+          0,
+          0
+        ],
+        "expect": 0
+      }
+    ],
+    "queries": [
+      "Python int.from_bytes signed little endian negative value",
+      "Python int.from_bytes 小端有符号负数转换",
+      "Python decode little endian signed 16 bit integer with int.from_bytes"
+    ]
+  },
+  "even-median": {
+    "intent": "unweighted-even-sample-median",
+    "tags": [
+      "Python",
+      "statistics",
+      "median"
+    ],
+    "zh": {
+      "title": "Python statistics.median 偶数个数据的中位数怎样计算？",
+      "question": "输入未排序的整数观测值，保留重复样本，偶数个取中间两项的平均值。空样本按本任务约定返回 null。",
+      "answer": "先判断空列表，再调用 statistics.median。它按排序后的中间位置取值。偶数个时取两个中间值的算术平均。median_low 和 median_high 只取其中一个。库函数直接接收空列表会报错。"
+    },
+    "en": {
+      "title": "Python median for an even number of observations",
+      "question": "Find the unweighted median of unsorted integers including duplicates. Return null for no data by policy.",
+      "answer": "Guard the empty list before calling statistics.median. For even counts, average the two central sorted values. median_low and median_high pick a single value. The library raises StatisticsError on empty input."
+    },
+    "scope": "Python 3.12, list of small signed integers within 32 bits, no weights or missing observations.",
+    "assumption": "The upper middle element is always the median.",
+    "failure": "Two central values may differ, so the result can be fractional.",
+    "source": "https://docs.python.org/3.12/library/statistics.html#statistics.median",
+    "tests": [
+      {
+        "input": [
+          9,
+          1,
+          2,
+          3
+        ],
+        "expect": 2.5
+      },
+      {
+        "input": [
+          1,
+          1,
+          9
+        ],
+        "expect": 1
+      },
+      {
+        "input": [],
+        "expect": null
+      },
+      {
+        "input": [
+          -3,
+          -1
+        ],
+        "expect": -2.0
+      },
+      {
+        "input": [
+          6
+        ],
+        "expect": 6
+      }
+    ],
+    "queries": [
+      "Python statistics median even number of values average two middle",
+      "Python statistics.median 偶数个数据中位数怎么算",
+      "Python median for even length list without selecting lower middle"
+    ]
+  }
+}

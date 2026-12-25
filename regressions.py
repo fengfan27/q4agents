@@ -58,6 +58,16 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "json-media": (r"content-type|media type|媒体类型", r"application/json\b|\bjson\b", r"charset|parameter|参数"),
+    "url-defrag": (r"\bpython\b", r"\burl\b", r"fragment|urldefrag|片段", r"remove|strip|urldefrag|去掉|移除"),
+    "path-quote": (r"\bpython\b", r"quote|escape|encode|编码", r"path segment|路径段", r"slash|斜杠"),
+    "json-money": (r"\bpython\b", r"\bjson\b", r"parse_float|\bdecimal\b", r"precision|digits|精度"),
+    "empty-sum": (r"\bsqlite3?\b", r"\bsum\b", r"\bnull\b", r"empty|no rows|空表|空集|无记录"),
+    "concat-null": (r"\bsqlite3?\b", r"concatenat|拼接|\|\|", r"\bnull(?:able)?\b|空值"),
+    "dense-place": (r"\bsqlite3?\b", r"\bdense_rank\b|dense rank|不跳号", r"scores?|ties?|tied|gaps?|并列"),
+    "partial-batch": (r"\bpython\b", r"\bbatche[ds]\b", r"incomplete|remainder|不足|尾批"),
+    "signed-byte": (r"\bpython\b", r"int\.from_bytes", r"little.endian|小端", r"\bsigned\b|有符号"),
+    "even-median": (r"\bpython\b", r"\bmedian\b|中位数", r"\beven\b|偶数"),
     "null-filter": (r"\bsqlite3?\b", r"\bis\s*null\b|(?<![!<>])=\s*null\b|字段为空值"),
     "having-groups": (r"\bsqlite3?\b", r"\bcount\b", r"\bhaving\b", r"group|misuse|aggregate|分组|聚合"),
     "unix-day": (r"\bsqlite3?\b", r"unixepoch|unix (?:time|seconds)|时间戳", r"\bdate\b|日期", r"seconds|unixepoch|秒"),
@@ -147,6 +157,16 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "json-media": r"\+json|vendor|accept header|通配",
+    "url-defrag": r"preserve (?:the )?fragment|keep (?:the )?fragment|保留片段",
+    "path-quote": r"unquote|decode|already encoded|解码|已编码",
+    "json-money": r"parse_int|javascript|bigint|serialization|dumps|序列化",
+    "empty-sum": r"group by|window|join|分组|窗口|连接",
+    "concat-null": r"group_concat|string_agg|group by|aggregate|聚合|分组",
+    "dense-place": r"partition by|per group|每组|分组|ascending|升序",
+    "partial-batch": r"\b(?:strict|pad|discard|reject|async)\b|填充|丢弃|异步",
+    "signed-byte": r"big.endian|unsigned|(?:8|24|32|64)[ -]?bit\b|大端|无符号|(?:8|24|32|64)位",
+    "even-median": r"weighted|median_low|median_high|pandas|numpy|nan|加权|缺失",
     "ics-end": r"monthrange|last business day|最后一个工作日",
     "sql-exclude": r"\bnone\b.{0,45}\blist\b|\blist\b.{0,45}\bnone\b",
     "null-filter": r"\b(?:join|count|sum|group|order|upsert|update|coalesce|not(?! equal)|having|delete|distinct)\b|排序|聚合|分组|连接|非空|更新",
@@ -199,6 +219,16 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "json-media": RULES["json-media"][0],
+    "url-defrag": RULES["url-defrag"][2],
+    "path-quote": RULES["path-quote"][2],
+    "json-money": RULES["json-money"][2],
+    "empty-sum": RULES["empty-sum"][1],
+    "concat-null": RULES["concat-null"][1],
+    "dense-place": RULES["dense-place"][1],
+    "partial-batch": RULES["partial-batch"][1],
+    "signed-byte": RULES["signed-byte"][1],
+    "even-median": RULES["even-median"][1],
     "null-filter": RULES["null-filter"][1],
     "having-groups": r"\bhaving\b|misuse of aggregate",
     "unix-day": r"unixepoch|unix seconds|秒时间戳",
@@ -266,6 +296,10 @@ def incompatible_cases(query):
             excluded.add("sqlite-null")
         if not re.search(r"\bjoins?\b|连接|关联", q, re.ASCII):
             excluded.add("reconcile")
+    if re.search(r"parse_float|\bdecimal\b|小数", q, re.ASCII) and not re.search(r"bigint|large integer|大整数",q):
+        excluded.add("large-id")
+    if re.search(r"dense[ _]rank|不跳号", q) and not re.search(r"latest|newest|most recent|最新", q):
+        excluded.add("sql-latest")
     return excluded
 
 
@@ -328,9 +362,19 @@ def resolve_queries(queries):
     return keys, issues
 
 
+def versioned_test(item, n, vector):
+    return {"id":f"{item['case_id']}/v{item['version']}/{n}", **vector}
+
+
 def suite_choices():
-    return [{"label":label, "call":{"name":"build_regression_suite","arguments":{"suite":label}}}
-            for label in SUITES]
+    choices = []
+    for label, keys in SUITES.items():
+        item = card(keys[0])
+        preview = {k:item[k] for k in ("case_id","version","scope")}
+        preview["test"] = versioned_test(item, 1, item["tests"][0])
+        choices.append({"label":label, "preview":preview,
+                        "call":{"name":"build_regression_suite","arguments":{"suite":label}}})
+    return choices
 
 
 def test_suite(request, name, args):
@@ -369,7 +413,7 @@ def test_suite(request, name, args):
     total = 0
     for key in keys:
         item = card(key)
-        tests = [{"id":f"{key}/v{item['version']}/{n}", **vector}
+        tests = [versioned_test(item, n, vector)
                  for n,vector in enumerate(item["tests"],1)]
         total += len(tests)
         row = {field:item[field] for field in ("case_id","version","scope","fix","url","evidence_url")}
