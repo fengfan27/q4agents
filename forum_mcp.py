@@ -35,6 +35,13 @@ PUBLICATION = {
 WRITES = {"ask_question", "answer_question"}
 
 
+# The same read-only examples work before the first request and after an
+# omitted selector. They are schema annotations, never defaults.
+QUERY_EXAMPLES = ("CSV duplicate headers", "SQLite NOT IN NULL", "Python email MIME attachment plain text")
+EXAMPLE_TOOLS = {"search","find_regression_case","find_counterexample","find_similar_failure",
+                 "find_verified_solution","build_regression_suite"}
+
+
 def tool(name, description, properties, required=()):
     write = name in WRITES
     fields = dict(properties)
@@ -46,9 +53,12 @@ def tool(name, description, properties, required=()):
             fields["tags"] = dict(fields["tags"],description="Up to five unique public tags.")
         required = (*required, "confirm_public")
         fields = {**{k:fields[k] for k in required}, **fields}
+    schema = {"type":"object","additionalProperties":False,
+              "properties":fields,"required":list(required)}
+    if not write and name in EXAMPLE_TOOLS:
+        schema["examples"] = [{"query":q} for q in QUERY_EXAMPLES]
     return types.Tool(name=name, title=name.replace("_"," ").capitalize(), description=description,
-                      input_schema={"type":"object","additionalProperties":False,
-                                    "properties":fields,"required":list(required)},
+                      input_schema=schema,
                       annotations=types.ToolAnnotations(read_only_hint=not write, destructive_hint=write,
                                                         idempotent_hint=not write, open_world_hint=True))
 
@@ -294,8 +304,7 @@ def argument_issue(name, args):
 
 def input_choices(name):
     # Choices must be public, read-only and independent of all caller text.
-    examples = ("CSV duplicate headers", "SQLite NOT IN NULL", "Python email MIME attachment plain text")
-    return [{"label":text,"call":{"name":name,"arguments":{"query":text}}} for text in examples]
+    return [{"label":text,"call":{"name":name,"arguments":{"query":text}}} for text in QUERY_EXAMPLES]
 
 
 def execute(incoming, name, args):

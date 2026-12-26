@@ -208,7 +208,9 @@ def test_only_match_supported_sql_operations(remote):
     for q in ("SQLite WHERE field = NULL returns no rows","SQLite 查询字段为空值 如何用 IS NULL","isnull sqlite"):
         assert regressions.matches(q)==["null-filter"]
         assert call(client,"search",{"query":q})["items"][0]["question_id"]=="ask_null-filter"
-    for q in ("SQLite ORDER BY NULLS LAST","SQLite UPDATE field = NULL",
+    assert regressions.matches("SQLite ORDER BY NULLS LAST")==["null-last"]
+    assert call(client,"search",{"query":"SQLite ORDER BY NULLS LAST"})["items"][0]["question_id"]=="ask_null-last"
+    for q in ("SQLite ORDER BY NULLS FIRST","SQLite UPDATE field = NULL",
               "join strings in order Python","扫描 PDF 三栏 OCR 阅读顺序","PDF OCR page rotation",
               "JSON import regression tests for JSON5","private-example-text"):
         assert not regressions.matches(q), q

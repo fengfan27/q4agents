@@ -197,3 +197,39 @@ def test_task_specific_matching(key, other):
         assert regressions.matches(q) == [key]
     assert key not in regressions.matches(other)
     assert key in regressions.incompatible_cases(other)
+
+
+def test_url_operations_do_not_select_opposite_tasks(remote):
+    client,_=remote
+    publish(client)
+    for query,key in (
+        ("HTTP Content-Type application/vendor+json charset",None),
+        ("HTTP 带 charset 的 vendor+json 该接受吗",None),
+        ("Python URL keep fragment and remove query","drop-query"),
+        ("Python URL 删除查询参数但保留片段","drop-query"),
+        ("Python decode a slash inside a URL path segment with unquote","form-plus"),
+        ("Python 路径段 unquote 解码斜杠","form-plus"),
+    ):
+        expected=["ask_"+key] if key else []
+        assert regressions.matches(query)==([key] if key else [])
+        args={"query":query, "lang":"en" if query.isascii() else "zh-CN"}
+        for data in (client.get("/v1/search",params=args).json(),call(client,"search",args)):
+            assert [x["question_id"] for x in data["items"]]==expected,query
+    assert library.implementation("form-plus")(["path","a%2Fb+c"])=="a/b+c"
+
+
+@pytest.mark.parametrize("key,other", [
+    ("drop-query","Python remove a specific parameter from URL query and keep fragment"),
+    ("decimal-text","Python JSON serialize Decimal as a number without a string"),
+    ("accurate-sum","Python math.fsum floating point sum with infinity"),
+    ("null-last","SQLite ORDER BY DESC NULLS LAST"),
+    ("count-unique","SQLite COUNT DISTINCT NULL per group using GROUP BY"),
+    ("lag-delta","SQLite LAG percentage change from previous row"),
+    ("mixed-sort","Python sort name descending and score ascending"),
+    ("literal-regex","Python re.escape literal regex replacement"),
+    ("right-split","Python rsplit last colon in IPv6 URL"),
+    ("weekday-iso","Python isoweekday change Sunday 7 to Sunday 0"),
+])
+def test_scoped_task_search(key,other):
+    assert key not in regressions.matches(other)
+    assert key in regressions.incompatible_cases(other)

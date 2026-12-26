@@ -58,6 +58,16 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "drop-query": (r"\bpython\b", r"\burl\b", r"fragment|anchor|片段|锚点", r"(?:remove|strip|drop|删除|移除|去掉)\s*(?:(?:the|all|url|entire)\s+)*(?:query|查询)", r"keep|preserv|without losing|保留"),
+    "decimal-text": (r"\bpython\b", r"\bjson\b", r"\bdecimal\b", r"dumps|serializ|encode|序列化", r"\bstring\b|字符串"),
+    "accurate-sum": (r"\bpython\b", r"\bfsum\b", r"\bsum|float|cancellation|浮点|抵消"),
+    "null-last": (r"\bsqlite3?\b", r"\bnulls?\b", r"\blast\b|最后|末尾", r"order by|ascending|升序"),
+    "count-unique": (r"\bsqlite3?\b", r"\bcount\b", r"\bdistinct\b", r"\bnull\b|空值"),
+    "lag-delta": (r"\bsqlite3?\b", r"\blag\b", r"previous|prior|上一行", r"difference|delta|subtract|change|差值|作差"),
+    "mixed-sort": (r"\bpython\b", r"sort|排序", r"score|分数", r"name|姓名", r"ascending|升序", r"descending|降序"),
+    "literal-regex": (r"\bpython\b", r"re\.escape", r"literal|字面量", r"regex|正则"),
+    "right-split": (r"\bpython\b", r"rsplit", r"colon|冒号", r"last|final|right|最后"),
+    "weekday-iso": (r"\bpython\b", r"\bisoweekday\b", r"sunday|星期天|周日", r"\b7\b"),
     "json-media": (r"content-type|media type|媒体类型", r"application/json\b|\bjson\b", r"charset|parameter|参数"),
     "url-defrag": (r"\bpython\b", r"\burl\b", r"fragment|urldefrag|片段", r"remove|strip|urldefrag|去掉|移除"),
     "path-quote": (r"\bpython\b", r"quote|escape|encode|编码", r"path segment|路径段", r"slash|斜杠"),
@@ -96,7 +106,7 @@ RULES = {
     "sheet-column": (r"\b(?:excel|xlsx)\b", r"column (?:number|index)|列号|第\s*\d+\s*列", r"letters?|字母|\bxfd\b"),
     "workdays": (r"\bnetworkdays\b",r"workdays?|business days?|inclusive|holidays?|工作日|首尾|节假日"),
     "iso-week": (r"\bpython\b", r"\biso(?:[ -]?8601)?\b|isocalendar|%v", r"week|周数|周报|周号|跨年", r"year|january|december|年|%y"),
-    "form-plus": (r"\bpython\b|urllib", r"unquote_plus|plus sign|literal plus|加号",r"path|unquote\b|space|空格|路径"),
+    "form-plus": (r"\bpython\b|urllib", r"unquote_plus|plus sign|literal plus|加号|\bunquote\b(?=.*(?:slash|斜杠))|(?:slash|斜杠).*\bunquote\b",r"path|\bunquote_plus\b|space|空格|路径"),
     "xml-namespace": (r"\belementtree\b",r"findall|find\(|找不到",r"xmlns|namespace|命名空间"),
     "utf8-stream": (r"\bpython\b|codecs", r"\butf[ -]?8\b", r"chunk|incremental|stream|跨块|分块|增量|流式",
                     r"decode|decoding|split|multibyte|unexpected end|解码|截断"),
@@ -157,6 +167,16 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "drop-query": r"utm_|specific parameter|single parameter|remove (?:the )?fragment|删除片段|指定参数|单个参数",
+    "decimal-text": r"parse_float|loads|as (?:a )?number|unquoted|数字类型|反序列化",
+    "accurate-sum": r"decimal|nan|infinity|complex|复数|无穷|非有限",
+    "null-last": r"\bdesc(?:ending)?\b|nulls first|降序|放最前",
+    "count-unique": r"\b(?:groups?|having|over|join|including null|include null)\b|计入空值|分组|连接|组内|每组",
+    "lag-delta": r"\b(?:partition|per group|percent|percentage|next|lead)\b|每组|分组|百分比|下一行",
+    "mixed-sort": r"name (?:in )?descending|descending (?:by )?name|score (?:in )?ascending|ascending (?:by )?score|case.insensitive|locale|姓名降序|分数升序|忽略大小写",
+    "literal-regex": r"re\.sub|replacement|替换",
+    "right-split": r"\b(?:url|ipv6|escaped|quoted)\b|转义|引号|网址",
+    "weekday-iso": r"sunday (?:as )?0|星期天为零|周日为零",
     "json-media": r"\+json|vendor|accept header|通配",
     "url-defrag": r"preserve (?:the )?fragment|keep (?:the )?fragment|保留片段",
     "path-quote": r"unquote|decode|already encoded|解码|已编码",
@@ -219,6 +239,16 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "drop-query": RULES["drop-query"][3],
+    "decimal-text": RULES["decimal-text"][2],
+    "accurate-sum": RULES["accurate-sum"][1],
+    "null-last": r"\bnulls?\b.{0,18}(?:last|最后|末尾)",
+    "count-unique": RULES["count-unique"][2],
+    "lag-delta": RULES["lag-delta"][1],
+    "mixed-sort": r"descending|降序",
+    "literal-regex": RULES["literal-regex"][1],
+    "right-split": RULES["right-split"][1],
+    "weekday-iso": RULES["weekday-iso"][1],
     "json-media": RULES["json-media"][0],
     "url-defrag": RULES["url-defrag"][2],
     "path-quote": RULES["path-quote"][2],
@@ -300,6 +330,11 @@ def incompatible_cases(query):
         excluded.add("large-id")
     if re.search(r"dense[ _]rank|不跳号", q) and not re.search(r"latest|newest|most recent|最新", q):
         excluded.add("sql-latest")
+    # A link, its components, and path decoding need different operations.
+    if re.search(RULES["drop-query"][3],q,re.ASCII) and re.search(RULES["drop-query"][2],q):
+        excluded.update(("url-defrag","relative-url","query-param"))
+    if re.search(r"\bunquote\b",q,re.ASCII) and re.search(r"path segment|路径段",q):
+        excluded.update(("json-pointer","relative-url","path-quote"))
     return excluded
 
 

@@ -134,8 +134,11 @@ def test_missing_input_choices_and_one_call_preview(remote):
     client,_=remote
     publish(client)
     names=("search","find_regression_case","find_verified_solution","find_counterexample","find_similar_failure")
+    schemas={row["name"]:row["inputSchema"] for row in rpc(client,"tools/list",{})["tools"]}
+    assert {name for name,schema in schemas.items() if "examples" in schema} == set(names)
     for name in names:
         error=call(client,name,{},error="invalid_arguments")
+        assert schemas[name]["examples"] == [x["call"]["arguments"] for x in error["choices"]]
         assert "next_call" not in error and len(error["choices"])==3
         for choice in error["choices"]:
             assert choice["call"]=={"name":name,"arguments":{"query":choice["label"]}}
@@ -153,12 +156,19 @@ def test_missing_input_choices_and_one_call_preview(remote):
     def invoke(name,arguments):
         msg={"jsonrpc":"2.0","id":9,"method":"tools/call","params":dict(name=name,arguments=arguments)}
         return client.post(regressions.SUITE_PATH,json=msg,headers=ACCEPT).json()["result"]
+    msg={"jsonrpc":"2.0","id":8,"method":"tools/list","params":{}}
+    tools=client.post(regressions.SUITE_PATH,json=msg,headers=ACCEPT).json()["result"]["tools"]
+    schema=next(row["inputSchema"] for row in tools if row["name"]=="build_regression_suite")
+    assert schema["examples"] == schemas["search"]["examples"]
     menu=invoke("list_test_suites",{})["structuredContent"]["choices"]
     err=invoke("build_regression_suite",{})
     assert err["isError"] and err["structuredContent"]["choices"]==menu
     assert {x["label"] for x in menu}==set(regressions.SUITES)
     assert not any(r["event"]=="build_regression_suite" and r["outcome"]=="matched"
                    for r in stats(client)["task_daily"])
+    for args in schema["examples"]:
+        case,=invoke("build_regression_suite",args)["structuredContent"]["cases"]
+        assert [case["case_id"]]==regressions.matches(args["query"])
     for option in menu:
         assert option["call"]=={"name":"build_regression_suite","arguments":{"suite":option["label"]}}
         r=invoke(**option["call"])["structuredContent"]

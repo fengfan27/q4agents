@@ -726,3 +726,66 @@ def signed_byte(pair):
 def even_median(values):
     from statistics import median
     return median(values) if values else None
+
+
+def drop_query(url):
+    from urllib.parse import urlsplit, urlunsplit
+    return urlunsplit(urlsplit(url)._replace(query=""))
+
+
+def decimal_text(amount):
+    import json
+    from decimal import Decimal
+    return json.dumps(format(Decimal(amount), "f"))
+
+
+def accurate_sum(values):
+    import math
+    return math.fsum(values)
+
+
+def null_last(values):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE readings(v INTEGER)")
+        db.executemany("INSERT INTO readings VALUES (?)", [(v,) for v in values])
+        return [v for v, in db.execute("SELECT v FROM readings ORDER BY v ASC NULLS LAST")]
+
+
+def count_unique(values):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE readings(v INTEGER)")
+        db.executemany("INSERT INTO readings VALUES (?)", [(v,) for v in values])
+        return db.execute("SELECT COUNT(DISTINCT v) FROM readings").fetchone()[0]
+
+
+def lag_delta(rows):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE readings(t INTEGER PRIMARY KEY, v INTEGER NOT NULL)")
+        db.executemany("INSERT INTO readings VALUES (?, ?)", rows)
+        sql = "SELECT v - LAG(v) OVER (ORDER BY t) FROM readings ORDER BY t"
+        return [v for v, in db.execute(sql)]
+
+
+def mixed_sort(rows):
+    return sorted(rows, key=lambda r: (-r[1], r[0]))
+
+
+def literal_regex(pair):
+    import re
+    needle, text = pair
+    return re.search(re.escape(needle), text) is not None
+
+
+def right_split(s):
+    return s.rsplit(":", 1)
+
+
+def weekday_iso(day):
+    from datetime import date
+    return date.fromisoformat(day).isoweekday()

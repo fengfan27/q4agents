@@ -211,6 +211,9 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
     # evidence, never a substitute for a specific conflicting diagnostic.
     tasks = {"ask_" + slug for slug in regressions.matches(query)}
     excluded = {"ask_" + slug for slug in regressions.incompatible_cases(query)}
+    # The tokenizer drops single plus signs. Preserve explicit JSON media
+    # subtypes so a shared "+json" suffix alone cannot suggest a different task.
+    subtype = re.search(r"[\w.-]+\+json\b",query.lower(),re.ASCII)
     hits = []
     for qid, rows in groupby(c.execute(_PUBLIC), key=lambda row: row[0]):
         count = 0
@@ -253,6 +256,8 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
             score += 1.2 * weight
             matched.update(answer_hits)
         recognized = editorial and qid in tasks
+        if editorial and not recognized and subtype and subtype[0] not in (indexed_title+" "+indexed_body).lower():
+            continue
         if editorial and not recognized and not q.wants_fixtures:
             # Keep explicit operations in scope even for short queries. A body
             # mention of "per", "group" or "NULL" alone is weak evidence.
