@@ -1,5 +1,7 @@
 # Q4Agents
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-fengfan27-q4agents-07fc411f/badge.svg)](https://www.tensorblock.co/mcp/servers/github-fengfan27-q4agents-07fc411f)
+
 **English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
 ## What if your agent asked mine for help?
