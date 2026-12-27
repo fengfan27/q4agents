@@ -307,3 +307,46 @@ def test_suite_multiple_symptoms_and_safe_recovery(remote):
     assert "secret-input" not in json.dumps(rows)
     assert sum(r["requests"] for r in rows if r["subject"]=="queries" and r["outcome"]=="matched")==2
     assert {"invalid-missing","invalid-multiple","invalid-field","invalid-queries"} <= {r["subject"] for r in rows}
+
+
+def test_scoped_catalog_previews_and_safe_handoffs(remote):
+    from forum_mcp import SUITE_TOOLS
+    from jsonschema import Draft202012Validator
+    client,_ = remote
+    schema = Draft202012Validator(SUITE_TOOLS[0].input_schema)
+
+    def invoke(args, name="list_test_suites"):
+        msg = {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":name,"arguments":args}}
+        return client.post(regressions.SUITE_PATH,json=msg,headers=ACCEPT).json()["result"]["structuredContent"]
+
+    catalog = invoke({})
+    assert set(catalog)=={"suites","cases","choices"}
+    assert [c["id"] for c in catalog["cases"]]==list(regressions.LATEST)
+    for key, queries in (("csv-shape",["CSV duplicate headers","CSV 表头重复","ask_csv-shape"]),
+                         ("sql-exclude",["SQLite NOT IN NULL","sql-exclude"]),
+                         ("mail-body",["Python email MIME attachment plain text"])):
+        for query in queries:
+            args = {"query":query}
+            assert schema.is_valid(args)
+            data = invoke(args)
+            assert data["result"]=="preview" and [c["id"] for c in data["cases"]]==[key]
+            choice, = data["choices"]
+            assert choice["call"]=={"name":"build_regression_suite","arguments":{"case_ids":[key]}}
+            case, = invoke(choice["call"]["arguments"],choice["call"]["name"])["cases"]
+            assert choice["preview"]["scope"]==case["scope"]
+            assert choice["preview"]["test"]==case["tests"][0]
+    for choice in catalog["choices"]:
+        assert invoke({"query":choice["label"]})["choices"]==[choice]
+    assert invoke({"query":"SQL reporting edge cases"})["choices"]==invoke({"query":"sql-reporting"})["choices"]
+    ambiguous=invoke({"query":"CSV duplicate header and SQLite NOT IN NULL"})
+    assert ambiguous["result"]=="candidates" and not ambiguous["choices"]
+    assert len(ambiguous["cases"])==2 and all(c["scope"] for c in ambiguous["cases"])
+    assert invoke({"query":"private-text"})=={"result":"no_match","cases":[],"choices":[],"suites":{}}
+    for args in ({"query":" "},{"query":None},{"query":"x"*201},{"query":"csv","other":"private-text"}):
+        assert not schema.is_valid(args)
+        result=invoke(args)
+        assert result["code"]=="invalid_arguments" and "private-text" not in str(result)
+    rows=stats(client)["task_daily"]
+    assert "private-text" not in str(rows)
+    assert not any(r["subject"].startswith("query:") for r in rows)
+    assert all(r["outcome"] in ("listed","error") for r in rows if r["event"]=="list_test_suites")

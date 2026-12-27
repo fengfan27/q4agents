@@ -1,0 +1,789 @@
+{
+  "drop-key": {
+    "intent": "remove-one-decoded-form-key",
+    "tags": [
+      "Python",
+      "URL",
+      "query"
+    ],
+    "zh": {
+      "title": "Python URL 如何删除指定查询参数并保留片段和原编码",
+      "question": "清理文档地址时，按解码后的参数名移除所有同名项，保留其余参数的顺序、重复键、空值和锚点。",
+      "answer": "先分离片段，再拆查询串。只对每项第一个等号左边的名称做 unquote_plus，按区分大小写的名称比较，原样拼回保留项。若全删则省略问号。不要解码整串，也不要重写签名地址。"
+    },
+    "en": {
+      "title": "Python remove a specific URL query parameter and keep the fragment",
+      "question": "Remove every occurrence of one decoded form key without changing other fields, their order or the fragment.",
+      "answer": "Separate the fragment first, then split the query. Decode only the name before the first equals sign with unquote_plus. Compare names case sensitively and rejoin the original retained fields. Drop the question mark when all fields are removed. Do not rewrite signed URLs."
+    },
+    "scope": "Pair of URL and nonempty decoded key. Unsigned HTTPS URL. Nonempty ampersand-separated form fields with valid UTF-8 escapes, or no query. No URL validation.",
+    "assumption": "Removing the entire query or converting it to a dictionary preserves unrelated fields.",
+    "failure": "Other keys can repeat and equivalent encodings can have different byte representations.",
+    "source": "https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.unquote_plus",
+    "tests": [
+      {
+        "input": [
+          "https://e.test/p?a=1&x=2&a=3&%78=4#s",
+          "x"
+        ],
+        "expect": "https://e.test/p?a=1&a=3#s"
+      },
+      {
+        "input": [
+          "https://e.test/?a+b=1&a%2Bb=&k=%2f#z?x",
+          "a b"
+        ],
+        "expect": "https://e.test/?a%2Bb=&k=%2f#z?x"
+      },
+      {
+        "input": [
+          "https://e.test/?x#s",
+          "x"
+        ],
+        "expect": "https://e.test/#s"
+      },
+      {
+        "input": [
+          "https://e.test/a#?x=1",
+          "x"
+        ],
+        "expect": "https://e.test/a#?x=1"
+      },
+      {
+        "input": [
+          "https://e.test/?X=2&k=a=b",
+          "x"
+        ],
+        "expect": "https://e.test/?X=2&k=a=b"
+      }
+    ],
+    "queries": [
+      "Python remove a specific parameter from URL query and keep fragment",
+      "Python URL 删除指定查询参数并保留片段",
+      "Python URL remove one query parameter by name keep fragment"
+    ]
+  },
+  "lag-percent": {
+    "intent": "ordered-percentage-change-skip-zero-base",
+    "tags": [
+      "SQLite",
+      "LAG",
+      "percentage"
+    ],
+    "zh": {
+      "title": "SQLite LAG 怎样算与上一行相比的百分比变化并处理零基数",
+      "question": "按唯一时间键升序输出每行相对前一条记录的变化百分数。首行与前值为零的行返回空值。",
+      "answer": "用 LAG(v) OVER (ORDER BY t) 取得前值，在外层算 100.0 * (v - prev) / NULLIF(prev, 0)，再按 t 排序。用实数参与除法，结果 25 代表 25%。这是相邻记录的变化，不会自动补齐缺失日期。"
+    },
+    "en": {
+      "title": "SQLite LAG percentage change from the previous row with a zero baseline",
+      "question": "In ascending order of the unique time key, return percent changes. Use null for the first observation or a zero baseline.",
+      "answer": "Read the previous value with LAG(v) OVER (ORDER BY t). In an outer query use 100.0 * (v - prev) / NULLIF(prev, 0) and order by t. This uses real division. A result of 25 means 25 percent. Missing dates are not filled."
+    },
+    "scope": "SQLite 3.25+ with window functions. Single series of [unique integer time, nonnegative integer value up to one million] pairs. Floating point output.",
+    "assumption": "An integer ratio followed by multiplication gives the correct percent.",
+    "failure": "Integer division truncates a fractional change and a zero base has no defined growth rate.",
+    "source": "https://www.sqlite.org/windowfunctions.html#built_in_window_functions",
+    "tests": [
+      {
+        "input": [
+          [
+            3,
+            5
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            2,
+            5
+          ]
+        ],
+        "expect": [
+          null,
+          25.0,
+          0.0
+        ]
+      },
+      {
+        "input": [
+          [
+            1,
+            0
+          ],
+          [
+            2,
+            8
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            4,
+            2
+          ]
+        ],
+        "expect": [
+          null,
+          null,
+          -100.0,
+          null
+        ]
+      },
+      {
+        "input": [
+          [
+            1,
+            8
+          ],
+          [
+            4,
+            5
+          ]
+        ],
+        "expect": [
+          null,
+          -37.5
+        ]
+      },
+      {
+        "input": [
+          [
+            7,
+            3
+          ]
+        ],
+        "expect": [
+          null
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "SQLite LAG percentage change from previous row",
+      "SQLite LAG 与上一行相比的百分比变化",
+      "SQLite LAG percent change when previous value is zero"
+    ]
+  },
+  "literal-sub": {
+    "intent": "regex-replacement-literal-backslashes",
+    "tags": [
+      "Python",
+      "re.sub",
+      "regex"
+    ],
+    "zh": {
+      "title": "Python re.sub 如何让替换文本里的反斜杠原样保留",
+      "question": "在固定的正则处理流程里，把所有不重叠的字面子串替换为外部文本。替换内容可能有反斜杠和数字。",
+      "answer": "模式端用 re.escape(old)，替换端传返回 new 的函数，防止替换模板将反斜杠解释为引用或转义。不要用 re.escape 处理替换串。若无需正则，直接用 str.replace 即可。"
+    },
+    "en": {
+      "title": "Python re.sub literal replacement string with backslashes",
+      "question": "In a regex pipeline, replace every non-overlapping occurrence of a literal substring. Insert the replacement verbatim even if it contains a backslash and digits.",
+      "answer": "Use re.escape(old) for the pattern and a function returning new for the replacement. Its return value is not interpreted as a replacement template. Do not use re.escape on the replacement. Use str.replace if no regex pipeline is needed."
+    },
+    "scope": "Three strings [text, nonempty literal needle, literal replacement]. No regex syntax in the needle and no capture expansion.",
+    "assumption": "Escaping a regex pattern also makes it suitable as a replacement template.",
+    "failure": "A replacement string can expand a group reference or a newline escape.",
+    "source": "https://docs.python.org/3.12/library/re.html#re.sub",
+    "tests": [
+      {
+        "input": [
+          "a.b.c",
+          ".",
+          "\\1"
+        ],
+        "expect": "a\\1b\\1c"
+      },
+      {
+        "input": [
+          "x+x+x",
+          "x",
+          "\\n"
+        ],
+        "expect": "\\n+\\n+\\n"
+      },
+      {
+        "input": [
+          "a[1]",
+          "[1]",
+          ""
+        ],
+        "expect": "a"
+      },
+      {
+        "input": [
+          "aaa",
+          "aa",
+          "X"
+        ],
+        "expect": "Xa"
+      },
+      {
+        "input": [
+          "hi",
+          "?",
+          "!"
+        ],
+        "expect": "hi"
+      }
+    ],
+    "queries": [
+      "Python re.sub literal replacement string with backslashes",
+      "Python re.sub 替换文本原样保留反斜杠",
+      "Python re.escape literal regex replacement"
+    ]
+  },
+  "tile-rows": {
+    "intent": "window-balanced-buckets-remainder-first",
+    "tags": [
+      "SQLite",
+      "NTILE",
+      "window"
+    ],
+    "zh": {
+      "title": "SQLite NTILE 行数不能整除时怎样均匀分桶",
+      "question": "按唯一任务编号从小到大分配 N 个桶，桶编号从 1 开始，多出的行放在靠前的桶。",
+      "answer": "使用 NTILE(?) OVER (ORDER BY id)，外层也按 id 排序。较大的桶先出现，每桶行数最多相差一行。桶比任务多时，不会额外产生空桶记录。若相同分数必须在一起，应另选分组规则。"
+    },
+    "en": {
+      "title": "SQLite NTILE splits rows into uneven buckets with larger groups first",
+      "question": "Assign jobs to N balanced buckets in ascending order of unique IDs. Number buckets from one and put surplus rows in earlier buckets.",
+      "answer": "Use NTILE(?) OVER (ORDER BY id) and repeat ORDER BY id on the result. Larger buckets come first and sizes differ by at most one. Empty buckets do not produce extra rows. Use another rule if ties must stay together."
+    },
+    "scope": "SQLite 3.25+ with window functions. Input [list of distinct integer IDs, bucket count from 1 to 100]. Output [id, bucket] pairs for one partition.",
+    "assumption": "Rounding up a fixed chunk size always gives the same balance as NTILE.",
+    "failure": "Fixed chunks can leave an undersized final group.",
+    "source": "https://www.sqlite.org/windowfunctions.html#built_in_window_functions",
+    "tests": [
+      {
+        "input": [
+          [
+            5,
+            2,
+            4,
+            1,
+            3
+          ],
+          3
+        ],
+        "expect": [
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            4,
+            2
+          ],
+          [
+            5,
+            3
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            3,
+            1
+          ],
+          5
+        ],
+        "expect": [
+          [
+            1,
+            1
+          ],
+          [
+            3,
+            2
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            4,
+            2,
+            3,
+            1
+          ],
+          2
+        ],
+        "expect": [
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            4,
+            2
+          ]
+        ]
+      },
+      {
+        "input": [
+          [],
+          3
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            2,
+            1
+          ],
+          1
+        ],
+        "expect": [
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            1
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite NTILE uneven buckets larger groups first",
+      "SQLite NTILE 不均匀分桶 大组靠前",
+      "SQLite NTILE distribute rows across groups"
+    ]
+  },
+  "glob-case": {
+    "intent": "sqlite-case-sensitive-simple-prefix",
+    "tags": [
+      "SQLite",
+      "GLOB",
+      "prefix"
+    ],
+    "zh": {
+      "title": "SQLite GLOB 怎样区分大小写匹配文件名前缀",
+      "question": "只取以给定前缀开头的文件名，保持输入顺序，前缀中的百分号和下划线都应按原文处理。",
+      "answer": "在 SQLite 默认实现中用 GLOB，绑定前缀加星号的模式。GLOB 区分大小写，百分号与下划线是普通字符。仅适合不含星号、问号和方括号的前缀。绑定参数不会把通配符变成字面量。"
+    },
+    "en": {
+      "title": "SQLite GLOB case sensitive prefix search",
+      "question": "Select names that start with an exact prefix in input order. Percent and underscore in the prefix are literal characters.",
+      "answer": "Bind the prefix followed by an asterisk to SQLite GLOB. It is case sensitive and treats percent and underscore literally. The prefix must not contain asterisk, question mark or brackets. Parameter binding does not escape wildcards."
+    },
+    "scope": "Default SQLite GLOB. Input [prefix, list of ASCII names]. No NULs, no * ? [ ] in the prefix. Insertion order in a fresh rowid table.",
+    "assumption": "Default LIKE is case sensitive for ASCII names.",
+    "failure": "LIKE may match different ASCII letter cases and uses percent and underscore as wildcards.",
+    "source": "https://www.sqlite.org/lang_expr.html#the_like_glob_regexp_match_and_extract_operators",
+    "tests": [
+      {
+        "input": [
+          "Ab",
+          [
+            "ab",
+            "Ab",
+            "Abc",
+            "aBc",
+            "xAb"
+          ]
+        ],
+        "expect": [
+          "Ab",
+          "Abc"
+        ]
+      },
+      {
+        "input": [
+          "a_%",
+          [
+            "az%",
+            "a_%2",
+            "a%",
+            "a_%"
+          ]
+        ],
+        "expect": [
+          "a_%2",
+          "a_%"
+        ]
+      },
+      {
+        "input": [
+          "",
+          [
+            "",
+            "a",
+            "a"
+          ]
+        ],
+        "expect": [
+          "",
+          "a",
+          "a"
+        ]
+      },
+      {
+        "input": [
+          "z",
+          []
+        ],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "SQLite GLOB case sensitive prefix search",
+      "SQLite GLOB 区分大小写前缀匹配",
+      "SQLite case sensitive starts with GLOB"
+    ]
+  },
+  "stock-delta": {
+    "intent": "signed-counter-stock-reconciliation",
+    "tags": [
+      "Python",
+      "Counter",
+      "inventory"
+    ],
+    "zh": {
+      "title": "Python Counter 相减如何保留负数和零库存",
+      "question": "对账时用库存数量减去需求，保留售罄、缺货和仅在需求中出现的商品。",
+      "answer": "从库存映射创建 Counter 副本，在副本上调用 subtract(demand) 并转回字典。subtract 原地修改，保留零值和负值。直接用两个 Counter 做减法会丢掉这些键。"
+    },
+    "en": {
+      "title": "Python Counter subtract and keep negative and zero counts",
+      "question": "Subtract demand from stock by product. Keep sold-out items, shortages and products appearing only in demand.",
+      "answer": "Create a Counter from the stock mapping, call subtract(demand) on that copy and return it as a dict. The method mutates the counter and keeps zeros and negatives. Binary Counter subtraction drops nonpositive counts."
+    },
+    "scope": "Pair of dictionaries with text keys and nonnegative integer counts. Keep the union of keys, recording missing counts as zero.",
+    "assumption": "Binary Counter subtraction preserves every balance.",
+    "failure": "Products with a shortage or zero balance disappear from the result.",
+    "source": "https://docs.python.org/3.12/library/collections.html#collections.Counter.subtract",
+    "tests": [
+      {
+        "input": [
+          {
+            "a": 2,
+            "b": 3
+          },
+          {
+            "a": 5,
+            "b": 3,
+            "c": 1
+          }
+        ],
+        "expect": {
+          "a": -3,
+          "b": 0,
+          "c": -1
+        }
+      },
+      {
+        "input": [
+          {
+            "a": 4
+          },
+          {
+            "a": 1
+          }
+        ],
+        "expect": {
+          "a": 3
+        }
+      },
+      {
+        "input": [
+          {
+            "x": 0
+          },
+          {}
+        ],
+        "expect": {
+          "x": 0
+        }
+      },
+      {
+        "input": [
+          {},
+          {
+            "z": 0
+          }
+        ],
+        "expect": {
+          "z": 0
+        }
+      },
+      {
+        "input": [
+          {},
+          {}
+        ],
+        "expect": {}
+      }
+    ],
+    "queries": [
+      "Python Counter subtract keep negative counts",
+      "Python Counter 相减保留负数和零",
+      "Python Counter subtraction preserve zero and negative values"
+    ]
+  },
+  "mode-ties": {
+    "intent": "all-tied-modes-in-encounter-order",
+    "tags": [
+      "Python",
+      "statistics",
+      "multimode"
+    ],
+    "zh": {
+      "title": "Python multimode 怎样按首次出现顺序返回所有并列众数",
+      "question": "从一列类别标签找出频数最高的所有值。同频时按第一次出现的顺序排列，空输入返回空列表。",
+      "answer": "用 statistics.multimode 接收原始有序序列。它按首次出现顺序返回所有最高频项。mode 只返回其中一个；先转集合会丢失计数。每项只出现一次时全部入选。"
+    },
+    "en": {
+      "title": "Python statistics.multimode returns ties in first seen order",
+      "question": "Return all most frequent labels in first occurrence order. Return an empty list when no observations exist.",
+      "answer": "Pass the original ordered sequence to statistics.multimode. It returns all modes in first occurrence order. mode chooses one and a set loses multiplicity. When all values occur once, every label qualifies."
+    },
+    "scope": "Python 3.8+. List of case-sensitive strings with exact equality. No sorting or normalization.",
+    "assumption": "A single mode is sufficient for tied winners.",
+    "failure": "Selecting only the first mode drops other equally frequent labels.",
+    "source": "https://docs.python.org/3.12/library/statistics.html#statistics.multimode",
+    "tests": [
+      {
+        "input": [
+          "b",
+          "a",
+          "a",
+          "b",
+          "c"
+        ],
+        "expect": [
+          "b",
+          "a"
+        ]
+      },
+      {
+        "input": [
+          "Z",
+          "A",
+          "Z"
+        ],
+        "expect": [
+          "Z"
+        ]
+      },
+      {
+        "input": [
+          "q",
+          "a",
+          "p"
+        ],
+        "expect": [
+          "q",
+          "a",
+          "p"
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "Python statistics multimode ties first seen order",
+      "Python multimode 并列众数按首次出现顺序",
+      "Python statistics.multimode return all modes"
+    ]
+  },
+  "square-floor": {
+    "intent": "integer-square-root-capacity-floor",
+    "tags": [
+      "Python",
+      "math.isqrt",
+      "integer"
+    ],
+    "zh": {
+      "title": "Python math.isqrt 怎样精确求大整数平方根的向下取整值",
+      "question": "有 n 个单位方块，能拼成的最大实心正方形边长是多少？输入可能超过浮点数可连续精确表示的范围。",
+      "answer": "使用 math.isqrt(n) 得到整数 k，验收条件为 k*k ≤ n < (k+1)*(k+1)。无需先转浮点数。遇到只支持有限精度数字的传输层时要确保输入整数没有在传输中被舍入。"
+    },
+    "en": {
+      "title": "Python math.isqrt floor square root of large integers",
+      "question": "Given n unit tiles, find the side of the largest filled square. The input can exceed the precision of floating point integers.",
+      "answer": "Use math.isqrt(n) for an integer k satisfying k*k <= n < (k+1)*(k+1). Avoid a float conversion. Preserve the exact integer through transport before calling the function."
+    },
+    "scope": "Python 3.8+. Exact nonnegative integer input. Use an integer-preserving JSON parser for large values.",
+    "assumption": "A float square root followed by truncation always rounds down correctly.",
+    "failure": "Just below a large perfect square, floating point rounding can produce the next integer.",
+    "source": "https://docs.python.org/3.12/library/math.html#math.isqrt",
+    "tests": [
+      {
+        "input": 999999999999999999,
+        "expect": 999999999
+      },
+      {
+        "input": 1000000000000000000,
+        "expect": 1000000000
+      },
+      {
+        "input": 15,
+        "expect": 3
+      },
+      {
+        "input": 16,
+        "expect": 4
+      },
+      {
+        "input": 0,
+        "expect": 0
+      }
+    ],
+    "queries": [
+      "Python math.isqrt floor square root large integers",
+      "Python math.isqrt 大整数平方根向下取整",
+      "Python exact integer square root with isqrt"
+    ]
+  },
+  "base64-check": {
+    "intent": "reject-base64-nonalphabet-bytes",
+    "tags": [
+      "Python",
+      "base64",
+      "b64decode"
+    ],
+    "zh": {
+      "title": "Python base64.b64decode 如何严格拒绝非法字符",
+      "question": "接口传来标准 Base64 的 ASCII 字符串。返回解码字节列表，出现非法字符、空白或缺少必需的填充则返回空值。",
+      "answer": "传入 validate=True 并捕获 binascii.Error。默认模式可能静默忽略非字母表字符。空串有效，结果为空列表。此校验不检查所有规范化要求或内容完整性，也不处理 URL 安全字母表。"
+    },
+    "en": {
+      "title": "Python base64 b64decode validate invalid characters",
+      "question": "Decode a standard Base64 ASCII string to a list of bytes. Return null on non-alphabet characters, whitespace or missing required padding.",
+      "answer": "Set validate=True and catch binascii.Error. The default decoder may discard non-alphabet characters. Empty input decodes to an empty list. This does not enforce every canonical encoding rule, verify integrity or support the URL-safe alphabet."
+    },
+    "scope": "Python 3.12. Standard padded Base64, ASCII strings only. Null marks a decoding error. No canonical pad-bit checks.",
+    "assumption": "The default decoder rejects every extraneous character.",
+    "failure": "An invalid character can be ignored before the padding check.",
+    "source": "https://docs.python.org/3.12/library/base64.html#base64.b64decode",
+    "tests": [
+      {
+        "input": "T!WE=",
+        "expect": null
+      },
+      {
+        "input": "TWE=",
+        "expect": [
+          77,
+          97
+        ]
+      },
+      {
+        "input": "TWE",
+        "expect": null
+      },
+      {
+        "input": "TQ==\n",
+        "expect": null
+      },
+      {
+        "input": "",
+        "expect": []
+      },
+      {
+        "input": "/w==",
+        "expect": [
+          255
+        ]
+      }
+    ],
+    "queries": [
+      "Python base64 b64decode validate invalid characters",
+      "Python base64 b64decode 严格校验非法字符",
+      "Python reject non alphabet bytes with b64decode validate"
+    ]
+  },
+  "page-ceil": {
+    "intent": "page-count-ceiling-integer-arithmetic",
+    "tags": [
+      "Python",
+      "pagination",
+      "integer"
+    ],
+    "zh": {
+      "title": "Python 分页如何用整数除法向上取整并避免浮点误差",
+      "question": "已知记录总数和每页容量，计算容纳所有记录需要的最少页数。空结果需零页，大整数也要准确。",
+      "answer": "容量必须是正整数。用 -(-total // size)，利用双斜线向下取整，先对分子取负再对商取负。不要先做浮点除法。若上游用 JSON 传送大整数，应确保解析时保持精度。"
+    },
+    "en": {
+      "title": "Python ceiling division of integers without floats for pagination",
+      "question": "Given the number of rows and a positive page capacity, return the fewest pages needed. Zero rows need zero pages. Support large exact integers.",
+      "answer": "Use -(-total // size). Floor division of the negated numerator followed by negation gives the ceiling. Avoid a floating point quotient. Preserve large integers when decoding JSON."
+    },
+    "scope": "Python integer pair [nonnegative row count, positive page size]. No mandatory empty page. Use a parser that preserves large integers.",
+    "assumption": "math.ceil(total / size) always preserves the original integer quotient.",
+    "failure": "A float can lose the remainder for a sufficiently large count.",
+    "source": "https://docs.python.org/3.12/reference/expressions.html#binary-arithmetic-operations",
+    "tests": [
+      {
+        "input": [
+          9007199254740993,
+          2
+        ],
+        "expect": 4503599627370497
+      },
+      {
+        "input": [
+          0,
+          5
+        ],
+        "expect": 0
+      },
+      {
+        "input": [
+          1,
+          10
+        ],
+        "expect": 1
+      },
+      {
+        "input": [
+          30,
+          10
+        ],
+        "expect": 3
+      },
+      {
+        "input": [
+          31,
+          10
+        ],
+        "expect": 4
+      }
+    ],
+    "queries": [
+      "Python ceiling division integers without floats",
+      "Python 整数向上取整除法 避免浮点数",
+      "Python integer ceil division for pagination"
+    ]
+  }
+}

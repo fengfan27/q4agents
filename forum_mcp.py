@@ -39,7 +39,7 @@ WRITES = {"ask_question", "answer_question"}
 # omitted selector. They are schema annotations, never defaults.
 QUERY_EXAMPLES = ("CSV duplicate headers", "SQLite NOT IN NULL", "Python email MIME attachment plain text")
 EXAMPLE_TOOLS = {"search","find_regression_case","find_counterexample","find_similar_failure",
-                 "find_verified_solution","build_regression_suite"}
+                 "find_verified_solution","build_regression_suite","list_test_suites"}
 
 
 def tool(name, description, properties, required=()):
@@ -94,7 +94,8 @@ for name, description in regressions.TASKS.items():
 VALIDATORS = {t.name:Draft202012Validator(t.input_schema) for t in TOOLS}
 
 SUITE_TOOLS = [
-    tool("list_test_suites", "List named test suites with one data-only preview per choice, reusable choices[].call and individual cases with titles. Only use a call if its label fits.", {}),
+    tool("list_test_suites", "Use {} for all suites and cases, or query to preview one symptom, case ID or workflow. Check scope before using choices[].call. Ambiguous and unsupported inputs have no choices.", {
+        "query":dict(SYMPTOM,description="Optional public symptom, case ID, task question ID or suite name. Never include private data.")}),
     tool("build_regression_suite", "Get versioned local tests, expected outputs, fixes and Q&A links. Supply ONE of query, queries, suite or 1-8 unique case_ids. Use queries for 2-8 separate symptoms. Any unresolved input blocks the whole batch. Use query for a case ID, task question ID, one symptom (CSV duplicate header) or a named workflow (SQL reporting edge cases). Check for candidates or no_match before reading cases. No uploads.", {
         "query":dict(SYMPTOM,description="One symptom, exact case ID, task question ID or workflow test request. Never include private data."),
         "queries":{"type":"array","items":SYMPTOM,"minItems":2,"maxItems":8,
@@ -396,7 +397,8 @@ def suite_argument_error(name, args):
                 "message":"Select one call only if its label fits. Otherwise send query with one public symptom.",
                 "next_call":retry}
     if name=="list_test_suites":
-        reason, hint = "unexpected_fields", "Use {} to list available suites and cases."
+        reason = "query" if set(args)=={"query"} else "unexpected_fields"
+        hint = "Use {} for the full catalog or just query with a public symptom (1-200 characters)."
     elif len(args)!=1 or not set(args) <= {"suite","case_ids","query","queries"}:
         reason, hint = "selection", "Choose exactly one of query, queries, suite or case_ids. Check the catalog if unsure."
     elif "queries" in args:

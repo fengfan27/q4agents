@@ -58,6 +58,16 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "drop-key": (r"\bpython\b", r"\burl\b", r"remove|delete|drop|删除|移除", r"(?:specific|single|named|one) (?:query )?parameter|parameter by name|指定(?:查询)?参数|单个参数"),
+    "lag-percent": (r"\bsqlite3?\b", r"\blag\b", r"percent|百分比", r"growth|change|difference|增长|变化"),
+    "literal-sub": (r"\bpython\b", r"\bre\.(?:sub|escape)\b", r"replac|替换", r"literal|backslash|原样|反斜杠"),
+    "tile-rows": (r"\bsqlite3?\b", r"\bntile\b", r"bucket|group|分桶"),
+    "glob-case": (r"\bsqlite3?\b", r"\bglob\b", r"case[ -]sensitiv|区分大小写", r"prefix|starts? with|前缀"),
+    "stock-delta": (r"\bpython\b", r"\bcounter\b", r"subtract|相减|减去", r"negative|负数|负库存"),
+    "mode-ties": (r"\bpython\b", r"\bmultimode\b", r"ties|all modes|众数|most frequent"),
+    "square-floor": (r"\bpython\b", r"\bisqrt\b", r"square root|平方根"),
+    "base64-check": (r"\bpython\b", r"\bb64decode\b", r"validat|strict|校验|严格"),
+    "page-ceil": (r"\bpython\b", r"\bceil(?:ing)? division|向上取整除法", r"integer|without float|整数|pagination"),
     "drop-query": (r"\bpython\b", r"\burl\b", r"fragment|anchor|片段|锚点", r"(?:remove|strip|drop|删除|移除|去掉)\s*(?:(?:the|all|url|entire)\s+)*(?:query|查询)", r"keep|preserv|without losing|保留"),
     "decimal-text": (r"\bpython\b", r"\bjson\b", r"\bdecimal\b", r"dumps|serializ|encode|序列化", r"\bstring\b|字符串"),
     "accurate-sum": (r"\bpython\b", r"\bfsum\b", r"\bsum|float|cancellation|浮点|抵消"),
@@ -167,6 +177,16 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "drop-key": r"signed|only (?:the )?first|by value|case.insensitive|只删第一个|签名|按值|忽略大小写",
+    "lag-percent": r"\b(?:partition|per group|lead|next|first row|absolute change)\b|每组|分组|下一行|首行相比",
+    "literal-sub": r"expand (?:capture|backref)|first (?:match|occurrence) only|capture group substitution|展开分组|只替换首个",
+    "tile-rows": r"partition|per group|ties|equal values together|分区|每组|同分",
+    "glob-case": r"case.insensitive|wildcard|asterisk|bracket|不区分|忽略大小写|通配符|星号",
+    "stock-delta": r"discard|drop negative|positive only|remove negative|去掉负|只保留正",
+    "mode-ties": r"sorted|alphabetic|smallest|numeric order|升序|字母序|最小值",
+    "square-floor": r"negative|ceil|round up|floating point input|负数|向上取整",
+    "base64-check": r"urlsafe|url.safe|ignore whitespace|canonical|忽略空白|规范编码",
+    "page-ceil": r"negative|decimal|at least one|minimum one|负数|至少一页|小数输入",
     "drop-query": r"utm_|specific parameter|single parameter|remove (?:the )?fragment|删除片段|指定参数|单个参数",
     "decimal-text": r"parse_float|loads|as (?:a )?number|unquoted|数字类型|反序列化",
     "accurate-sum": r"decimal|nan|infinity|complex|复数|无穷|非有限",
@@ -239,6 +259,16 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "drop-key": RULES["drop-key"][3],
+    "lag-percent": RULES["lag-percent"][2],
+    "literal-sub": RULES["literal-sub"][1],
+    "tile-rows": RULES["tile-rows"][1],
+    "glob-case": RULES["glob-case"][1],
+    "stock-delta": RULES["stock-delta"][1],
+    "mode-ties": RULES["mode-ties"][1],
+    "square-floor": RULES["square-floor"][1],
+    "base64-check": RULES["base64-check"][1],
+    "page-ceil": RULES["page-ceil"][1],
     "drop-query": RULES["drop-query"][3],
     "decimal-text": RULES["decimal-text"][2],
     "accurate-sum": RULES["accurate-sum"][1],
@@ -330,6 +360,10 @@ def incompatible_cases(query):
         excluded.add("large-id")
     if re.search(r"dense[ _]rank|不跳号", q) and not re.search(r"latest|newest|most recent|最新", q):
         excluded.add("sql-latest")
+    if re.search(RULES["drop-key"][3],q) and re.search(RULES["drop-key"][2],q):
+        excluded.update(("drop-query","query-param","relative-url","url-defrag"))
+    if re.search(r"\blag\b",q,re.ASCII) and re.search(r"percent|百分比",q):
+        excluded.update(("lag-delta","sql-latest"))
     # A link, its components, and path decoding need different operations.
     if re.search(RULES["drop-query"][3],q,re.ASCII) and re.search(RULES["drop-query"][2],q):
         excluded.update(("url-defrag","relative-url","query-param"))
@@ -401,22 +435,48 @@ def versioned_test(item, n, vector):
     return {"id":f"{item['case_id']}/v{item['version']}/{n}", **vector}
 
 
+def preview_choice(label, key, arguments):
+    item = card(key)
+    preview = {k:item[k] for k in ("case_id","version","scope")}
+    preview["test"] = versioned_test(item, 1, item["tests"][0])
+    return {"label":label, "preview":preview,
+            "call":{"name":"build_regression_suite","arguments":arguments}}
+
+
 def suite_choices():
-    choices = []
-    for label, keys in SUITES.items():
-        item = card(keys[0])
-        preview = {k:item[k] for k in ("case_id","version","scope")}
-        preview["test"] = versioned_test(item, 1, item["tests"][0])
-        choices.append({"label":label, "preview":preview,
-                        "call":{"name":"build_regression_suite","arguments":{"suite":label}}})
-    return choices
+    return [preview_choice(label, keys[0], {"suite":label}) for label, keys in SUITES.items()]
+
+
+def suite_catalog(query):
+    # Only server-authored IDs and test vectors can enter a choice. A preview
+    # stays a catalog view, including when it identifies a single case.
+    if query is None:
+        suites, keys, choices = SUITES, LATEST, suite_choices()
+    else:
+        label = query if query in SUITES else requested_suite(query)
+        if label:
+            keys = SUITES[label]
+            suites = {label:keys}
+            choices = [preview_choice(label, keys[0], {"suite":label})]
+        else:
+            suites, keys, choices = {}, resolve_selector(query), []
+            if len(keys)==1:
+                choices.append(preview_choice(keys[0], keys[0], {"case_ids":keys}))
+    cases = [{"id":k,"title":card(k)["title"]} for k in keys]
+    result = {"suites":suites,"choices":choices,"cases":cases}
+    if query is not None:
+        result["result"] = "preview" if choices else "candidates" if keys else "no_match"
+        if not choices:
+            for row in cases:
+                row["scope"] = card(row["id"])["scope"]
+    return result
 
 
 def test_suite(request, name, args):
     """Assemble versioned, local test plans from known IDs only. No customer data or execution."""
     if name == "list_test_suites":
         signal(request,name,"","listed")
-        return {"suites":SUITES,"choices":suite_choices(),"cases":[{"id":k,"title":card(k)["title"]} for k in LATEST]}
+        return suite_catalog(args.get("query"))
     workflow = requested_suite(args["query"]) if "query" in args else None
     if "queries" in args:
         selected, issues = resolve_queries(args["queries"])

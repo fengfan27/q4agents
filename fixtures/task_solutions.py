@@ -789,3 +789,86 @@ def right_split(s):
 def weekday_iso(day):
     from datetime import date
     return date.fromisoformat(day).isoweekday()
+
+
+def drop_key(pair):
+    from urllib.parse import unquote_plus
+    url, key = pair
+    head, mark, fragment = url.partition("#")
+    base, sep, query = head.partition("?")
+    if not sep:
+        return url
+    keep = [field for field in query.split("&")
+            if unquote_plus(field.partition("=")[0], errors="strict") != key]
+    return base + ("?" + "&".join(keep) if keep else "") + mark + fragment
+
+
+def lag_percent(rows):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE readings(t INTEGER PRIMARY KEY, v INTEGER NOT NULL)")
+        db.executemany("INSERT INTO readings VALUES (?, ?)", rows)
+        sql = """WITH steps AS (SELECT t, v, LAG(v) OVER (ORDER BY t) AS prev FROM readings)
+                 SELECT 100.0 * (v - prev) / NULLIF(prev, 0) FROM steps ORDER BY t"""
+        return [v for v, in db.execute(sql)]
+
+
+def literal_sub(args):
+    import re
+    text, old, new = args
+    return re.sub(re.escape(old), lambda match: new, text)
+
+
+def tile_rows(args):
+    import sqlite3
+    from contextlib import closing
+    ids, n = args
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE jobs(id INTEGER PRIMARY KEY)")
+        db.executemany("INSERT INTO jobs VALUES (?)", [(v,) for v in ids])
+        return [list(row) for row in db.execute(
+            "SELECT id, NTILE(?) OVER (ORDER BY id) FROM jobs ORDER BY id", (n,))]
+
+
+def glob_case(args):
+    import sqlite3
+    from contextlib import closing
+    prefix, names = args
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE files(name TEXT NOT NULL)")
+        db.executemany("INSERT INTO files VALUES (?)", [(s,) for s in names])
+        return [v for v, in db.execute(
+            "SELECT name FROM files WHERE name GLOB ? ORDER BY rowid", (prefix + "*",))]
+
+
+def stock_delta(args):
+    from collections import Counter
+    stock, demand = args
+    balance = Counter(stock)
+    balance.subtract(demand)
+    return dict(balance)
+
+
+def mode_ties(values):
+    from statistics import multimode
+    return multimode(values)
+
+
+def square_floor(n):
+    from math import isqrt
+    return isqrt(n)
+
+
+def base64_check(text):
+    import base64
+    import binascii
+    try:
+        return list(base64.b64decode(text, validate=True))
+    except binascii.Error:
+        return None
+
+
+def page_ceil(args):
+    total, size = args
+    return -(-total // size)

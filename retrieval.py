@@ -262,6 +262,15 @@ def search(c: sqlite3.Connection, query: str, limit: int | None = 10, *, transla
             # Keep explicit operations in scope even for short queries. A body
             # mention of "per", "group" or "NULL" alone is weak evidence.
             required = q.terms & {"rstrip","removesuffix","dumps","excel","pandas","polars"}
+            # Explicit functions, transformations and sort keys constrain
+            # lexical results even when there is no supported task route.
+            required.update(q.terms & {"fsum","rsplit","b64decode","isqrt","ntile","multimode"})
+            if "decimal" in q.terms and "json" in q.terms:
+                required.update(q.terms & {"serialize","serialization","序列"})
+            if "sort" in q.terms and "score" in q.terms:
+                required.add("score")
+            if "re" in q.terms and q.terms & {"sub","replacement"}:
+                required.update(("re", "sub" if "sub" in q.terms else "replacement"))
             if "count" in q.terms and q.terms & {"excel","sql","sqlite"}:
                 required.add("count")
             if required - matched:

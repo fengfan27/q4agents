@@ -233,3 +233,38 @@ def test_url_operations_do_not_select_opposite_tasks(remote):
 def test_scoped_task_search(key,other):
     assert key not in regressions.matches(other)
     assert key in regressions.incompatible_cases(other)
+
+
+def test_qualified_tasks_do_not_fall_back_to_unrelated_operations(remote):
+    client,_=remote
+    publish(client)
+    for query,key in (
+        ("Python remove a specific parameter from URL query and keep fragment","drop-key"),
+        ("Python JSON serialize Decimal as a number without a string",None),
+        ("Python math.fsum floating point sum with infinity",None),
+        ("SQLite LAG percentage change from previous row","lag-percent"),
+        ("Python sort name descending and score ascending",None),
+        ("Python re.escape literal regex replacement","literal-sub"),
+        ("Python rsplit last colon in IPv6 URL",None),
+    ):
+        args={"query":query,"lang":"en"}
+        assert regressions.matches(query)==([key] if key else [])
+        for data in (client.get("/v1/search",params=args).json(),call(client,"search",args)):
+            assert [i["question_id"] for i in data["items"]]==(["ask_"+key] if key else []),query
+
+
+@pytest.mark.parametrize("key,other", [
+    ("drop-key","Python remove only the first specific parameter from URL query"),
+    ("lag-percent","SQLite LAG percentage change per group using partition"),
+    ("literal-sub","Python re.sub literal replacement first match only"),
+    ("tile-rows","SQLite NTILE buckets keep ties together"),
+    ("glob-case","SQLite GLOB case sensitive prefix containing a wildcard"),
+    ("stock-delta","Python Counter subtract discard negative counts"),
+    ("mode-ties","Python multimode all modes sorted in numeric order"),
+    ("square-floor","Python math.isqrt square root of a negative input"),
+    ("base64-check","Python urlsafe b64decode validate base64"),
+    ("page-ceil","Python integer ceiling division pagination minimum one page"),
+])
+def test_unsupported_task_variants(key,other):
+    assert key in regressions.incompatible_cases(other)
+    assert key not in regressions.matches(other)
