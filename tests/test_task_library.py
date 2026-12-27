@@ -246,6 +246,9 @@ def test_qualified_tasks_do_not_fall_back_to_unrelated_operations(remote):
         ("Python sort name descending and score ascending",None),
         ("Python re.escape literal regex replacement","literal-sub"),
         ("Python rsplit last colon in IPv6 URL",None),
+        ("SQLite NTILE buckets keep ties together",None),
+        ("SQLite NTILE groups with tied scores",None),
+        ("SQLite NTILE 分桶时同分不拆",None),
     ):
         args={"query":query,"lang":"en"}
         assert regressions.matches(query)==([key] if key else [])
@@ -267,4 +270,4 @@ def test_qualified_tasks_do_not_fall_back_to_unrelated_operations(remote):
 ])
 def test_unsupported_task_variants(key,other):
     assert key in regressions.incompatible_cases(other)
-    assert key not in regressions.matches(other)
+    assert regressions.matches(other)==[]

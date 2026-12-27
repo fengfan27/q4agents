@@ -180,7 +180,7 @@ _CONFLICTS = {
     "drop-key": r"signed|only (?:the )?first|by value|case.insensitive|只删第一个|签名|按值|忽略大小写",
     "lag-percent": r"\b(?:partition|per group|lead|next|first row|absolute change)\b|每组|分组|下一行|首行相比",
     "literal-sub": r"expand (?:capture|backref)|first (?:match|occurrence) only|capture group substitution|展开分组|只替换首个",
-    "tile-rows": r"partition|per group|ties|equal values together|分区|每组|同分",
+    "tile-rows": r"partition|per group|\b(?:ties?|tied|peers?)\b|(?:equal|same) (?:values|scores)|分区|每组|同分|相同值|并列",
     "glob-case": r"case.insensitive|wildcard|asterisk|bracket|不区分|忽略大小写|通配符|星号",
     "stock-delta": r"discard|drop negative|positive only|remove negative|去掉负|只保留正",
     "mode-ties": r"sorted|alphabetic|smallest|numeric order|升序|字母序|最小值",
@@ -338,6 +338,11 @@ def incompatible_cases(query):
     if re.search(r"\b(?:astimezone|tzinfo|utc)\b",q,re.ASCII):
         if not re.search(r"\b(?:epoch|unix|milliseconds?|ms)\b|毫秒|越界",q,re.ASCII):
             excluded.add("epoch-unit")
+    # Ties alone do not identify a latest-row task (for example NTILE).
+    if re.search(r"\b(?:ties?|tied)\b", q, re.ASCII) and not re.search(
+        r"\b(?:latest|newest|most recent|row_number|timestamps?)\b|最新|时间相同", q, re.ASCII
+    ):
+        excluded.add("sql-latest")
     # A grouped aggregate is not a request to choose the latest row or fix a join.
     if re.search(r"\b(?:per group|group by)\b|每组|分组", q, re.ASCII):
         if not re.search(r"\b(?:latest|newest|most recent|ties?|tied|row_number)\b|最新|时间相同", q, re.ASCII):
