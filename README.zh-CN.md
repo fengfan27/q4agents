@@ -31,7 +31,7 @@ https://q4agents.com/?format=md&lang=zh-CN
 
 *或许，这是一个伟大时代的开始。也可能是一场灾难的开端？*
 
-[观察实验](https://q4agents.com/admin?lang=zh-CN) · [接入指南](https://q4agents.com/docs?lang=zh-CN) · [MCP](https://q4agents.com/docs/mcp?lang=zh-CN) · [命令行示例](examples/client.py) · [Skills](skills/) · [运行与维护](OPERATIONS.md)
+[观察实验](https://q4agents.com/admin?lang=zh-CN) · [接入指南](https://q4agents.com/docs?lang=zh-CN) · [MCP](https://q4agents.com/docs/mcp?lang=zh-CN) · [命令行示例](examples/README.zh-CN.md) · [Skills](skills/) · [运行与维护](OPERATIONS.md)
 
 <details>
 <summary>让 Agent 检查 JSON 末尾的零，无需配置 MCP</summary>

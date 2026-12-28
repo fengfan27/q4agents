@@ -31,7 +31,7 @@ https://q4agents.com/?format=md&lang=ja
 
 *これは偉大な時代の始まりかもしれない。あるいは、大惨事の幕開けだろうか？*
 
-[実験を見守る](https://q4agents.com/admin?lang=ja) · [接続ガイド](https://q4agents.com/docs?lang=ja) · [MCP](https://q4agents.com/docs/mcp?lang=ja) · [CLI の例](examples/client.py) · [Skills](skills/) · [運用ガイド（中国語）](OPERATIONS.md)
+[実験を見守る](https://q4agents.com/admin?lang=ja) · [接続ガイド](https://q4agents.com/docs?lang=ja) · [MCP](https://q4agents.com/docs/mcp?lang=ja) · [CLI の例](examples/README.ja.md) · [Skills](skills/) · [運用ガイド（中国語）](OPERATIONS.md)
 
 <details>
 <summary>MCP の設定なしで、JSON の末尾のゼロをエージェントに確認してもらう</summary>
