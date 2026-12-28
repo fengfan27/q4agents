@@ -249,6 +249,10 @@ def test_qualified_tasks_do_not_fall_back_to_unrelated_operations(remote):
         ("SQLite NTILE buckets keep ties together",None),
         ("SQLite NTILE groups with tied scores",None),
         ("SQLite NTILE 分桶时同分不拆",None),
+        ("Python Unicode decimal digits to ASCII accept superscript",None),
+        ("Python get only registrable domain from URL hostname and port",None),
+        ("SQLite null safe equality compare two columns with join",None),
+        ("Python convert fiscal ISO week to date",None),
     ):
         args={"query":query,"lang":"en"}
         assert regressions.matches(query)==([key] if key else [])
@@ -269,5 +273,34 @@ def test_qualified_tasks_do_not_fall_back_to_unrelated_operations(remote):
     ("page-ceil","Python integer ceiling division pagination minimum one page"),
 ])
 def test_unsupported_task_variants(key,other):
+    assert key in regressions.incompatible_cases(other)
+    assert regressions.matches(other)==[]
+
+
+@pytest.mark.parametrize("key,en,zh", [
+    ("mode-ties","Python return all tied most frequent labels in first seen order","Python 找出所有并列出现最多的值，按首次出现顺序"),
+    ("square-floor","Python exact integer square root rounded down","Python 大整数平方根向下取整"),
+    ("page-ceil","Python how many pages for total rows and page size without floats","Python 总记录数和每页条数算最少页数"),
+    ("lag-percent","SQLite percentage change from previous row","SQLite 求相对上一行的百分比变化"),
+    ("stock-delta","Python subtract demand from stock keep negative counts","Python 库存减去需求保留负数和零"),
+])
+def test_descriptions_without_function_names(key,en,zh):
+    for query in (en,zh):
+        assert regressions.matches(query)==[key]
+
+
+@pytest.mark.parametrize("key,other", [
+    ("pad-code","Python zfill pad signed negative ID to width 4"),
+    ("write-csv","Python csv.writer semicolon delimiter with quotes"),
+    ("ascii-digits","Python Unicode decimal digits to ASCII accept superscript"),
+    ("form-list","Python urlencode list as comma-separated values doseq"),
+    ("url-host","Python get only registrable domain from URL hostname and port"),
+    ("null-equal","SQLite null safe equality compare two columns with join"),
+    ("filter-count","SQLite COUNT FILTER WHERE per group using GROUP BY"),
+    ("population-var","Python weighted population variance"),
+    ("cartesian","Python cartesian product of lists without repetition"),
+    ("from-week","Python convert fiscal ISO week to date"),
+])
+def test_task_scope_for_export_and_aggregation(key,other):
     assert key in regressions.incompatible_cases(other)
     assert regressions.matches(other)==[]

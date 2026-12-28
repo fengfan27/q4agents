@@ -1,0 +1,719 @@
+{
+  "pad-code": {
+    "intent": "left-pad-digit-identifier-without-truncation",
+    "tags": [
+      "Python",
+      "ID",
+      "zfill"
+    ],
+    "zh": {
+      "title": "Python 数字编号怎样按最小宽度在左侧补零",
+      "question": "收到数字字符串和规定宽度。保留已有前导零，宽度不足时在左侧补零，超过时不能截断。",
+      "answer": "对原始字符串调用 code.zfill(width)。不要先转整数，那样会丢掉已有前导零。宽度是最小长度，若业务要求超长报错，需要另做校验。"
+    },
+    "en": {
+      "title": "Python pad a numeric ID with leading zeros to a minimum width",
+      "question": "Given a digit string and width, keep existing zeros, add missing zeros on the left and never truncate.",
+      "answer": "Call code.zfill(width) on the original string. Converting to an integer first can lose existing zeros. Width is a minimum length. Validate excess length separately if the format requires rejection."
+    },
+    "scope": "Pair [nonempty ASCII digit string, integer width from 0 to 64]. No signs, truncation or recovery of unknown digits.",
+    "assumption": "Converting a code to an integer before padding always preserves its original digits.",
+    "failure": "Existing leading zeros can be lost if the original code is wider than the target.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#str.zfill",
+    "tests": [
+      {
+        "input": [
+          "00123",
+          3
+        ],
+        "expect": "00123"
+      },
+      {
+        "input": [
+          "7",
+          4
+        ],
+        "expect": "0007"
+      },
+      {
+        "input": [
+          "0",
+          1
+        ],
+        "expect": "0"
+      },
+      {
+        "input": [
+          "042",
+          0
+        ],
+        "expect": "042"
+      },
+      {
+        "input": [
+          "00",
+          4
+        ],
+        "expect": "0000"
+      }
+    ],
+    "queries": [
+      "Python pad numeric ID with leading zeros to fixed width",
+      "Python 编号按固定宽度在左侧补零",
+      "Python str.zfill numeric codes never truncate longer IDs"
+    ]
+  },
+  "write-csv": {
+    "intent": "serialize-one-csv-record-with-embedded-delimiters",
+    "tags": [
+      "Python",
+      "CSV",
+      "writer"
+    ],
+    "zh": {
+      "title": "Python csv.writer 怎样写入逗号、双引号和换行",
+      "question": "把一组文本字段写成一条逗号分隔的 CSV 记录。字段中的引号和换行必须保留，记录以 CRLF 结束。",
+      "answer": "使用 newline='' 的文本流和 csv.writer，调用一次 writerow。默认的最小引用规则会给含逗号、引号或换行的字段加双引号，内部双引号写成两个。不要直接用逗号拼接。这里只处理文件格式，不处理表格公式。"
+    },
+    "en": {
+      "title": "Python csv.writer preserves commas, double quotes and newlines",
+      "question": "Write one comma-delimited CSV record from text fields. Keep embedded quotes and newlines and terminate the record with CRLF.",
+      "answer": "Open the text stream with newline='' and call csv.writer(...).writerow once. The default minimal quoting wraps fields containing a comma, quote or newline and doubles inner quotes. Joining fields with commas loses boundaries. Spreadsheet formula handling is outside this scope."
+    },
+    "scope": "Python 3.12 standard comma dialect with CRLF terminator. Nonempty list of strings. Output is one record including the terminator.",
+    "assumption": "A comma join round-trips every row of text fields.",
+    "failure": "An embedded delimiter or a line break can change the apparent record structure.",
+    "source": "https://docs.python.org/3.12/library/csv.html#csv.writer",
+    "tests": [
+      {
+        "input": [
+          "a,b",
+          "say \"hi\"",
+          "x\ny"
+        ],
+        "expect": "\"a,b\",\"say \"\"hi\"\"\",\"x\ny\"\r\n"
+      },
+      {
+        "input": [
+          "a",
+          "b"
+        ],
+        "expect": "a,b\r\n"
+      },
+      {
+        "input": [
+          ""
+        ],
+        "expect": "\"\"\r\n"
+      },
+      {
+        "input": [
+          "",
+          ""
+        ],
+        "expect": ",\r\n"
+      },
+      {
+        "input": [
+          "甲",
+          "乙\r丙"
+        ],
+        "expect": "甲,\"乙\r丙\"\r\n"
+      }
+    ],
+    "queries": [
+      "Python csv.writer escape commas double quotes and newlines",
+      "Python csv.writer 写入逗号双引号和换行",
+      "Python write CSV row containing commas and quotes"
+    ]
+  },
+  "ascii-digits": {
+    "intent": "unicode-decimal-digit-transcription",
+    "tags": [
+      "Python",
+      "Unicode",
+      "decimal"
+    ],
+    "zh": {
+      "title": "Python 如何只把 Unicode 十进制数字转为 ASCII 数字",
+      "question": "编号可能含全角或阿拉伯文十进制数字。逐位保留前导零，只要有其他字符就拒绝整个输入。",
+      "answer": "逐字符取 unicodedata.decimal 的值再拼接十进制文本。遇到不属于十进制数字的字符时捕获 ValueError，返回空值。isdigit 还会接受上标数字，不能替代这个条件。"
+    },
+    "en": {
+      "title": "Python convert Unicode decimal digits to ASCII without losing zeros",
+      "question": "Convert each decimal digit, including fullwidth and Arabic-Indic digits, into one ASCII digit. Reject the whole string on other characters.",
+      "answer": "Apply unicodedata.decimal to each character and join its decimal value as text. Return null on ValueError. isdigit also accepts superscript digits, which are not decimal digits under this contract."
+    },
+    "scope": "Python 3.12 Unicode database. Decimal digits only, mixed scripts allowed. Empty string stays empty. Null denotes rejection.",
+    "assumption": "Every character accepted by isdigit has a decimal value.",
+    "failure": "Superscript two is a digit but not a decimal digit.",
+    "source": "https://docs.python.org/3.12/library/unicodedata.html#unicodedata.decimal",
+    "tests": [
+      {
+        "input": "０١2",
+        "expect": "012"
+      },
+      {
+        "input": "００７",
+        "expect": "007"
+      },
+      {
+        "input": "²",
+        "expect": null
+      },
+      {
+        "input": "3 4",
+        "expect": null
+      },
+      {
+        "input": "",
+        "expect": ""
+      },
+      {
+        "input": "四",
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Python convert Unicode decimal digits to ASCII digits",
+      "Python Unicode 十进制数字转换为 ASCII 数字",
+      "Python unicodedata.decimal Arabic digits to ASCII"
+    ]
+  },
+  "form-list": {
+    "intent": "encode-query-list-as-repeated-fields",
+    "tags": [
+      "Python",
+      "URL",
+      "urlencode"
+    ],
+    "zh": {
+      "title": "Python urlencode 怎样把列表编码成重复查询参数",
+      "question": "接口要求同名查询参数重复出现。输入一个字段名和有序字符串列表，保留重复值和空串，列表为空时不发该参数。",
+      "answer": "把一个键与列表组成的键值对交给 urlencode 并设置 doseq=True。默认表单编码把空格变为加号，字面加号编码为 %2B。返回查询串，不含问号。不要预先对值编码。"
+    },
+    "en": {
+      "title": "Python urlencode emits repeated query parameters for list values",
+      "question": "Encode one field name and an ordered list as repeated query parameters. Preserve duplicates and empty strings. An empty list emits no field.",
+      "answer": "Pass the field and its list to urlencode with doseq=True. Default form encoding maps a space to a plus and a literal plus to %2B. Return just the query string with no question mark. Avoid pre-encoding values."
+    },
+    "scope": "Pair [nonempty key, list of text values], UTF-8 form encoding with repeated names. No signed links or nested forms.",
+    "assumption": "Passing a list to urlencode without doseq expands it automatically.",
+    "failure": "The default can encode the textual representation of the list as one value.",
+    "source": "https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.urlencode",
+    "tests": [
+      {
+        "input": [
+          "tag",
+          [
+            "a",
+            "b",
+            "a"
+          ]
+        ],
+        "expect": "tag=a&tag=b&tag=a"
+      },
+      {
+        "input": [
+          "x",
+          [
+            "A B",
+            "+",
+            ""
+          ]
+        ],
+        "expect": "x=A+B&x=%2B&x="
+      },
+      {
+        "input": [
+          "q",
+          []
+        ],
+        "expect": ""
+      },
+      {
+        "input": [
+          "a&b",
+          [
+            "中",
+            "/"
+          ]
+        ],
+        "expect": "a%26b=%E4%B8%AD&a%26b=%2F"
+      },
+      {
+        "input": [
+          "x",
+          [
+            ""
+          ]
+        ],
+        "expect": "x="
+      }
+    ],
+    "queries": [
+      "Python urlencode list as repeated query parameters doseq",
+      "Python 用 urlencode 把列表编码成重复查询参数",
+      "Python URL query encode list values as repeated keys"
+    ]
+  },
+  "url-host": {
+    "intent": "extract-url-host-without-authority-port",
+    "tags": [
+      "Python",
+      "URL",
+      "hostname"
+    ],
+    "zh": {
+      "title": "Python 从 URL 提取主机名，不含端口和 IPv6 方括号",
+      "question": "整理一批格式正确的绝对网址，取小写主机名或 IPv6 文字地址。相对路径没有主机，返回空值。",
+      "answer": "使用 urlsplit(url).hostname。netloc 可能保留端口和方括号，按冒号切分还会破坏 IPv6 地址。这里仅取主机字段，不做网址校验或可注册域名提取。"
+    },
+    "en": {
+      "title": "Python extract hostname from a URL without port or IPv6 brackets",
+      "question": "Return the lowercase host name or IPv6 literal for an absolute URL. A relative path has no host and returns null.",
+      "answer": "Read urlsplit(url).hostname. The netloc can retain a port and brackets. Splitting on colons breaks IPv6. The field is not a validation result or a registrable domain."
+    },
+    "scope": "Well-formed HTTP or HTTPS URLs with ASCII DNS names or bracketed IPv6 without zone identifiers, or ordinary relative paths. No credentials.",
+    "assumption": "The first part of netloc before a colon is always the host.",
+    "failure": "A colon can belong to an IPv6 literal.",
+    "source": "https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.urlsplit",
+    "tests": [
+      {
+        "input": "https://[2001:db8::1]:8443/path",
+        "expect": "2001:db8::1"
+      },
+      {
+        "input": "https://Sub.Example.org:443/a",
+        "expect": "sub.example.org"
+      },
+      {
+        "input": "http://EXAMPLE.ORG?q=1",
+        "expect": "example.org"
+      },
+      {
+        "input": "/help?x=a",
+        "expect": null
+      },
+      {
+        "input": "a/b",
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Python extract hostname from URL without port",
+      "Python 从 URL 提取主机名不含端口",
+      "Python urlsplit hostname IPv6 remove brackets and port"
+    ]
+  },
+  "null-equal": {
+    "intent": "sqlite-compare-two-nullable-values",
+    "tags": [
+      "SQLite",
+      "NULL",
+      "equality"
+    ],
+    "zh": {
+      "title": "SQLite 如何比较两列相等并让两个 NULL 也算相等",
+      "question": "逐行核对两列可空整数。两个值都为空时相等，只有一边为空时不等，输出布尔值。",
+      "answer": "比较列 a IS b，再把 SQLite 返回的 1 或 0 转为布尔值。普通等号在任一值为 NULL 时会得到未知。不要用可能出现在数据里的数填充空值后再比较。"
+    },
+    "en": {
+      "title": "SQLite null-safe equality for two nullable columns",
+      "question": "Compare two integer columns row by row. Two nulls count as equal, one null as unequal. Return booleans.",
+      "answer": "Use a IS b with column operands and convert SQLite's 1 or 0 into a boolean. Ordinary equality with a null operand yields unknown. Replacing nulls with a valid data value can create false matches."
+    },
+    "scope": "SQLite built-in comparison of pairs of integers or null. No text collation or joins. Output follows input order.",
+    "assumption": "An equals sign always produces a boolean result for two columns.",
+    "failure": "NULL = NULL is unknown rather than true.",
+    "source": "https://www.sqlite.org/lang_expr.html#operators_and_parse_affecting_attributes",
+    "tests": [
+      {
+        "input": [
+          [
+            null,
+            null
+          ],
+          [
+            1,
+            null
+          ],
+          [
+            null,
+            1
+          ]
+        ],
+        "expect": [
+          true,
+          false,
+          false
+        ]
+      },
+      {
+        "input": [
+          [
+            0,
+            null
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "expect": [
+          false,
+          true
+        ]
+      },
+      {
+        "input": [
+          [
+            -1,
+            -1
+          ],
+          [
+            4,
+            3
+          ]
+        ],
+        "expect": [
+          true,
+          false
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "SQLite null safe equality comparing two nullable columns",
+      "SQLite 两列比较相等 两个 NULL 也算相等",
+      "SQLite IS compare two columns when both are NULL"
+    ]
+  },
+  "filter-count": {
+    "intent": "conditional-count-preserve-total-filter",
+    "tags": [
+      "SQLite",
+      "COUNT",
+      "FILTER"
+    ],
+    "zh": {
+      "title": "SQLite 用 FILTER WHERE 怎样同时统计总行数和已付款行数",
+      "question": "每行是一个订单状态，可能为空。一次查询返回总行数和状态恰为 paid 的行数。没有订单也要返回两个零。",
+      "answer": "并排使用 COUNT(*) 和 COUNT(*) FILTER (WHERE status = ?)，参数为 paid。FILTER 只限制第二个聚合，外层 WHERE 会把其他订单从总数里排除。SQLite 从 3.30.0 起支持此语法。"
+    },
+    "en": {
+      "title": "SQLite count total and matching rows with FILTER WHERE",
+      "question": "In one query, count all order rows and the rows whose status equals paid. Include null statuses in the total and return two zeros for an empty input.",
+      "answer": "Select COUNT(*) alongside COUNT(*) FILTER (WHERE status = ?) with paid as a bound value. FILTER limits only the second aggregate. An outer WHERE also removes rows from the total. Requires SQLite 3.30.0 or newer."
+    },
+    "scope": "SQLite 3.30.0+, one table with a text status or null per row, default binary comparison, no grouping or joins. Return [total, paid].",
+    "assumption": "Filtering the entire table before counting preserves the grand total.",
+    "failure": "An outer filter removes pending and missing statuses from both counts.",
+    "source": "https://www.sqlite.org/lang_aggfunc.html",
+    "tests": [
+      {
+        "input": [
+          "paid",
+          "pending",
+          null,
+          "paid"
+        ],
+        "expect": [
+          4,
+          2
+        ]
+      },
+      {
+        "input": [
+          "PAID",
+          "paid ",
+          "unpaid"
+        ],
+        "expect": [
+          3,
+          0
+        ]
+      },
+      {
+        "input": [
+          null
+        ],
+        "expect": [
+          1,
+          0
+        ]
+      },
+      {
+        "input": [],
+        "expect": [
+          0,
+          0
+        ]
+      },
+      {
+        "input": [
+          "paid"
+        ],
+        "expect": [
+          1,
+          1
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite count rows matching condition using FILTER WHERE",
+      "SQLite 用 FILTER WHERE 按条件统计行数",
+      "SQLite count total and conditional count in one query FILTER"
+    ]
+  },
+  "population-var": {
+    "intent": "population-variance-divisor-n",
+    "tags": [
+      "Python",
+      "statistics",
+      "variance"
+    ],
+    "zh": {
+      "title": "Python 计算总体方差时和样本方差有什么区别",
+      "question": "一组整数包含全部观测值。求总体方差，只有一个值时返回零，无数据时按本接口约定返回空值。",
+      "answer": "非空时调用 statistics.pvariance，按总数 N 除偏差平方和。variance 使用 N−1 估计样本方差，至少需要两个观测值。本例转为浮点数，空输入在调用前单独处理。"
+    },
+    "en": {
+      "title": "Python population variance versus sample variance",
+      "question": "Compute variance over an entire population of integers. Return zero for one observation and null for no data under this contract.",
+      "answer": "For nonempty data use statistics.pvariance, which divides the sum of squared deviations by N. The sample estimator variance uses N minus one and needs at least two data points. Convert to float here and handle empty input separately."
+    },
+    "scope": "List of small integers representing an entire equally weighted population. Result is floating point or null. No sample inference.",
+    "assumption": "A sample variance function gives the population variance.",
+    "failure": "Changing the divisor changes the result, especially on short series.",
+    "source": "https://docs.python.org/3.12/library/statistics.html#statistics.pvariance",
+    "tests": [
+      {
+        "input": [
+          1,
+          3
+        ],
+        "expect": 1.0
+      },
+      {
+        "input": [
+          5
+        ],
+        "expect": 0.0
+      },
+      {
+        "input": [],
+        "expect": null
+      },
+      {
+        "input": [
+          -2,
+          0,
+          2,
+          4
+        ],
+        "expect": 5.0
+      },
+      {
+        "input": [
+          1,
+          2
+        ],
+        "expect": 0.25
+      }
+    ],
+    "queries": [
+      "Python population variance versus sample variance",
+      "Python 总体方差和样本方差区别",
+      "Python statistics.pvariance population variance divisor"
+    ]
+  },
+  "cartesian": {
+    "intent": "finite-cartesian-product-of-choices",
+    "tags": [
+      "Python",
+      "itertools",
+      "product"
+    ],
+    "zh": {
+      "title": "Python 如何用多个列表的笛卡尔积生成所有组合",
+      "question": "给定几组配置选项，每组各选一个。保持原顺序和重复项，最后一组变化最快。",
+      "answer": "使用 itertools.product(*groups)，把每个元组转成列表。zip 只组合相同位置的项。任一组选项为空时没有组合，零组输入时有一个空组合。组合总数是各组长度之积，此示例只接收小输入。"
+    },
+    "en": {
+      "title": "Python Cartesian product of multiple lists for all combinations",
+      "question": "Take one option from each group, preserve input order and duplicates, and vary the rightmost group fastest.",
+      "answer": "Use itertools.product(*groups) and turn each tuple into a list. zip pairs corresponding positions only. Any empty group gives no combinations. With zero groups there is one empty combination. Materialize only small products."
+    },
+    "scope": "Zero to four finite lists of up to four short text options each. Repeated options remain repeated. No permutation or deduplication.",
+    "assumption": "Pairing elements by position covers every possible configuration.",
+    "failure": "Cross-list choices are lost when option lists are zipped.",
+    "source": "https://docs.python.org/3.12/library/itertools.html#itertools.product",
+    "tests": [
+      {
+        "input": [
+          [
+            "x",
+            "y"
+          ],
+          [
+            "1",
+            "2"
+          ]
+        ],
+        "expect": [
+          [
+            "x",
+            "1"
+          ],
+          [
+            "x",
+            "2"
+          ],
+          [
+            "y",
+            "1"
+          ],
+          [
+            "y",
+            "2"
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "a"
+          ],
+          []
+        ],
+        "expect": []
+      },
+      {
+        "input": [],
+        "expect": [
+          []
+        ]
+      },
+      {
+        "input": [
+          [
+            "x",
+            "x"
+          ]
+        ],
+        "expect": [
+          [
+            "x"
+          ],
+          [
+            "x"
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "X"
+          ],
+          [
+            "A"
+          ],
+          [
+            "1",
+            "2"
+          ]
+        ],
+        "expect": [
+          [
+            "X",
+            "A",
+            "1"
+          ],
+          [
+            "X",
+            "A",
+            "2"
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      "Python Cartesian product of multiple lists all combinations",
+      "Python 多个列表生成所有组合 笛卡尔积",
+      "Python itertools.product all pairs of lists"
+    ]
+  },
+  "from-week": {
+    "intent": "inverse-iso-week-calendar-date",
+    "tags": [
+      "Python",
+      "date",
+      "ISO"
+    ],
+    "zh": {
+      "title": "Python 如何把 ISO 周年、周数和星期转为公历日期",
+      "question": "输入 ISO 周所属年份、周号和星期序号。还原公历日期，拒绝该年不存在的第 53 周或无效星期。",
+      "answer": "使用 date.fromisocalendar(year, week, weekday)，再调用 isoformat。周一是 1，周日是 7。第一周包含 1 月 4 日，所以结果可能跨公历年。捕获 ValueError 返回空值，不将非法周号滚入下一年。"
+    },
+    "en": {
+      "title": "Python convert ISO week year and weekday to a calendar date",
+      "question": "Convert an ISO week-based year, week number and weekday to a calendar date. Reject impossible week 53 or an invalid weekday.",
+      "answer": "Use date.fromisocalendar(year, week, weekday) and then isoformat. Monday is 1 and Sunday is 7. Week one contains January 4 and may start in December. Return null on ValueError instead of rolling invalid weeks forward."
+    },
+    "scope": "Python 3.8+. Three integers [ISO year 1900 to 2100, week, weekday]. Return a YYYY-MM-DD string or null on invalid input.",
+    "assumption": "The ISO week year always equals the calendar year of the resulting date.",
+    "failure": "Week one can begin in December of the previous calendar year.",
+    "source": "https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisocalendar",
+    "tests": [
+      {
+        "input": [
+          2020,
+          1,
+          1
+        ],
+        "expect": "2019-12-30"
+      },
+      {
+        "input": [
+          2020,
+          53,
+          7
+        ],
+        "expect": "2021-01-03"
+      },
+      {
+        "input": [
+          2021,
+          53,
+          1
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          2024,
+          1,
+          1
+        ],
+        "expect": "2024-01-01"
+      },
+      {
+        "input": [
+          2025,
+          1,
+          0
+        ],
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Python convert ISO week year and weekday to date",
+      "Python ISO 周年周数星期转日期",
+      "Python date.fromisocalendar ISO week to calendar date"
+    ]
+  }
+}

@@ -872,3 +872,72 @@ def base64_check(text):
 def page_ceil(args):
     total, size = args
     return -(-total // size)
+
+
+def pad_code(pair):
+    code, width = pair
+    return code.zfill(width)
+
+
+def write_csv(fields):
+    import csv
+    import io
+    out = io.StringIO(newline="")
+    csv.writer(out, lineterminator="\r\n").writerow(fields)
+    return out.getvalue()
+
+
+def ascii_digits(text):
+    import unicodedata
+    try:
+        return "".join(str(unicodedata.decimal(c)) for c in text)
+    except ValueError:
+        return None
+
+
+def form_list(pair):
+    from urllib.parse import urlencode
+    name, values = pair
+    return urlencode([(name, values)], doseq=True)
+
+
+def url_host(url):
+    from urllib.parse import urlsplit
+    return urlsplit(url).hostname
+
+
+def null_equal(pairs):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE pairs(a INTEGER, b INTEGER)")
+        db.executemany("INSERT INTO pairs VALUES (?, ?)", pairs)
+        return [bool(v) for v, in db.execute("SELECT a IS b FROM pairs ORDER BY rowid")]
+
+
+def filter_count(statuses):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE orders(status TEXT)")
+        db.executemany("INSERT INTO orders VALUES (?)", [(v,) for v in statuses])
+        sql = "SELECT COUNT(*), COUNT(*) FILTER (WHERE status = ?) FROM orders"
+        return list(db.execute(sql, ("paid",)).fetchone())
+
+
+def population_var(values):
+    from statistics import pvariance
+    return float(pvariance(values)) if values else None
+
+
+def cartesian(groups):
+    from itertools import product
+    return [list(row) for row in product(*groups)]
+
+
+def from_week(parts):
+    from datetime import date
+    try:
+        return date.fromisocalendar(*parts).isoformat()
+    except ValueError:
+        return None

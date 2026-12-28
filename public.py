@@ -458,7 +458,9 @@ def regression_index(request:Request,c=Depends(db)):
     # Give crawlers and agents stable links beyond the first page of questions.
     lines.extend(["## Regression suites · 组合测试",
                   f"Read-only MCP `{BASE_URL}{regressions.SUITE_PATH}` · [Manifest](/regression-server.json)",
-                  'Call `list_test_suites` or `build_regression_suite` with `{"suite":"csv-to-sql"}`. '
+                  'List all cases · 全部案例 — `list_test_suites` `{}`',
+                  'Preview a task · 预览任务 — `list_test_suites` `{"query":"CSV duplicate headers"}`',
+                  'Build a suite · 获取组合测试 — `build_regression_suite` `{"suite":"csv-to-sql"}`',
                   "Run inputs locally. 仅读取测试数据和问答出处，在本地比较预期结果，无需提交业务数据。",
                   "\n".join(f"- **{name}** · {', '.join(keys)}" for name, keys in regressions.SUITES.items())])
     published = regressions.published_questions(c)

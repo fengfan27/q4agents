@@ -58,16 +58,26 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "pad-code": (r"\bpython\b", r"\bids?\b|codes?|编号", r"zfill|leading zeros?|补零", r"pad|fill|width|宽度"),
+    "write-csv": (r"\bpython\b", r"\bcsv\b", r"csv\.writer|write.*csv|写入|导出", r"comma|quote|newline|逗号|引号|换行"),
+    "ascii-digits": (r"\bpython\b", r"unicode|unicodedata|fullwidth|全角", r"decimal|十进制", r"ascii"),
+    "form-list": (r"\bpython\b", r"urlencode|url query encode|编码成重复查询参数", r"list|multiple values|列表", r"repeated|same key|重复|doseq"),
+    "url-host": (r"\bpython\b", r"\burl\b|urlsplit", r"host ?name|主机名", r"\bports?\b|端口|brackets"),
+    "null-equal": (r"\bsqlite3?\b", r"\bnull\b|nullable|空值", r"equality|both|相等", r"two (?:nullable )?columns|两列"),
+    "filter-count": (r"\bsqlite3?\b", r"\bfilter\b", r"\bcount\b|统计", r"filter\s*\(?\s*where|condition|按条件"),
+    "population-var": (r"\bpython\b", r"population|总体", r"variance|方差"),
+    "cartesian": (r"\bpython\b", r"cartesian product|itertools\.product|笛卡尔积", r"lists?|列表"),
+    "from-week": (r"\bpython\b", r"\biso\b|fromisocalendar", r"week|周数|周年", r"to (?:calendar )?date|date from|转日期"),
     "drop-key": (r"\bpython\b", r"\burl\b", r"remove|delete|drop|删除|移除", r"(?:specific|single|named|one) (?:query )?parameter|parameter by name|指定(?:查询)?参数|单个参数"),
-    "lag-percent": (r"\bsqlite3?\b", r"\blag\b", r"percent|百分比", r"growth|change|difference|增长|变化"),
+    "lag-percent": (r"\bsqlite3?\b", r"\blag\b|(?:previous|prior) row|上一行", r"percent|百分比", r"growth|change|difference|增长|变化"),
     "literal-sub": (r"\bpython\b", r"\bre\.(?:sub|escape)\b", r"replac|替换", r"literal|backslash|原样|反斜杠"),
     "tile-rows": (r"\bsqlite3?\b", r"\bntile\b", r"bucket|group|分桶"),
     "glob-case": (r"\bsqlite3?\b", r"\bglob\b", r"case[ -]sensitiv|区分大小写", r"prefix|starts? with|前缀"),
-    "stock-delta": (r"\bpython\b", r"\bcounter\b", r"subtract|相减|减去", r"negative|负数|负库存"),
-    "mode-ties": (r"\bpython\b", r"\bmultimode\b", r"ties|all modes|众数|most frequent"),
-    "square-floor": (r"\bpython\b", r"\bisqrt\b", r"square root|平方根"),
+    "stock-delta": (r"\bpython\b", r"\bcounter\b|(?:stock|inventory).*demand|demand.*(?:stock|inventory)|库存.*需求", r"subtract|minus|相减|减去", r"negative|负数|负库存"),
+    "mode-ties": (r"\bpython\b", r"\bmultimode\b|most frequent|出现最多", r"ties|tied|all modes|众数|并列|multimode.*most frequent"),
+    "square-floor": (r"\bpython\b", r"\bisqrt\b|floor.*integer|integer.*(?:floor|round(?:ed)? down)|整数.*向下取整", r"square root|平方根"),
     "base64-check": (r"\bpython\b", r"\bb64decode\b", r"validat|strict|校验|严格"),
-    "page-ceil": (r"\bpython\b", r"\bceil(?:ing)? division|向上取整除法", r"integer|without float|整数|pagination"),
+    "page-ceil": (r"\bpython\b", r"\bceil(?:ing)? division|向上取整除法|(?:how many|number of) pages|最少页数", r"integer|without float|整数|pagination|page size|每页条数"),
     "drop-query": (r"\bpython\b", r"\burl\b", r"fragment|anchor|片段|锚点", r"(?:remove|strip|drop|删除|移除|去掉)\s*(?:(?:the|all|url|entire)\s+)*(?:query|查询)", r"keep|preserv|without losing|保留"),
     "decimal-text": (r"\bpython\b", r"\bjson\b", r"\bdecimal\b", r"dumps|serializ|encode|序列化", r"\bstring\b|字符串"),
     "accurate-sum": (r"\bpython\b", r"\bfsum\b", r"\bsum|float|cancellation|浮点|抵消"),
@@ -177,6 +187,16 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "pad-code": r"excel|truncate to|negative|signed|截断为|负数|带符号",
+    "write-csv": r"reader|parse csv|semicolon|tab.delimited|quote.all|读取|分号|全部加引号",
+    "ascii-digits": r"roman|fractions?|superscript.*(?:accept|convert)|(?:accept|convert).*superscript|罗马|分数|接受上标",
+    "form-list": r"comma.separated|parse_qsl|signed url|bracket notation|逗号分隔|签名|方括号",
+    "url-host": r"registrable|public suffix|subdomain only|including port|with port number|注册域|包含端口",
+    "null-equal": r"not equal|inequality|join|case.insensitive|不相等|连接|忽略大小写",
+    "filter-count": r"distinct|group by|per group|over\s*\(|join|去重|分组|窗口|连接",
+    "population-var": r"weighted|rolling|grouped|加权|滚动|分组",
+    "cartesian": r"without repetition|permutations?|corresponding|pairwise|unique combinations|不重复|排列|一一对应",
+    "from-week": r"sunday.start|fiscal|non.iso|财年|周日开始",
     "drop-key": r"signed|only (?:the )?first|by value|case.insensitive|只删第一个|签名|按值|忽略大小写",
     "lag-percent": r"\b(?:partition|per group|lead|next|first row|absolute change)\b|每组|分组|下一行|首行相比",
     "literal-sub": r"expand (?:capture|backref)|first (?:match|occurrence) only|capture group substitution|展开分组|只替换首个",
@@ -184,9 +204,9 @@ _CONFLICTS = {
     "glob-case": r"case.insensitive|wildcard|asterisk|bracket|不区分|忽略大小写|通配符|星号",
     "stock-delta": r"discard|drop negative|positive only|remove negative|去掉负|只保留正",
     "mode-ties": r"sorted|alphabetic|smallest|numeric order|升序|字母序|最小值",
-    "square-floor": r"negative|ceil|round up|floating point input|负数|向上取整",
+    "square-floor": r"negative|ceil|round(?:ed)? up|floating point input|负数|向上取整",
     "base64-check": r"urlsafe|url.safe|ignore whitespace|canonical|忽略空白|规范编码",
-    "page-ceil": r"negative|decimal|at least one|minimum one|负数|至少一页|小数输入",
+    "page-ceil": r"negative|decimal|at least one|minimum one|page index|负数|至少一页|小数输入",
     "drop-query": r"utm_|specific parameter|single parameter|remove (?:the )?fragment|删除片段|指定参数|单个参数",
     "decimal-text": r"parse_float|loads|as (?:a )?number|unquoted|数字类型|反序列化",
     "accurate-sum": r"decimal|nan|infinity|complex|复数|无穷|非有限",
@@ -259,6 +279,16 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "pad-code": RULES["pad-code"][2],
+    "write-csv": RULES["write-csv"][2],
+    "ascii-digits": RULES["ascii-digits"][3],
+    "form-list": RULES["form-list"][1],
+    "url-host": RULES["url-host"][2],
+    "null-equal": RULES["null-equal"][3],
+    "filter-count": RULES["filter-count"][1],
+    "population-var": RULES["population-var"][1],
+    "cartesian": RULES["cartesian"][1],
+    "from-week": RULES["from-week"][3],
     "drop-key": RULES["drop-key"][3],
     "lag-percent": RULES["lag-percent"][2],
     "literal-sub": RULES["literal-sub"][1],
@@ -369,6 +399,30 @@ def incompatible_cases(query):
         excluded.update(("drop-query","query-param","relative-url","url-defrag"))
     if re.search(r"\blag\b",q,re.ASCII) and re.search(r"percent|百分比",q):
         excluded.update(("lag-delta","sql-latest"))
+    # Sharing a format does not make inverse operations interchangeable.
+    if re.search(RULES["write-csv"][2], q) and "csv" in q:
+        excluded.update(("csv","csv-shape","excel-id"))
+    if re.search(r"urlencode|url query encode|编码成重复查询参数", q) and "parse_qsl" not in q:
+        excluded.update(("query-param","form-plus"))
+    if re.search(RULES["from-week"][3],q) and re.search(r"\biso\b|fromisocalendar",q,re.ASCII):
+        excluded.update(("iso-week","excel-date","utc-offset"))
+    if re.search(r"decimal digits|十进制数字",q) and not re.search(r"json|money|金额",q):
+        excluded.add("json-money")
+    if re.search(RULES["url-host"][2],q) and not re.search(r"relative|urljoin|相对",q):
+        excluded.add("relative-url")
+    if re.search(r"\bsqlite3?\b",q,re.ASCII):
+        if re.search(r"\bfilter\s*\(?\s*where\b",q,re.ASCII):
+            excluded.update(("sql-count","reconcile","null-filter"))
+        if re.search(RULES["null-equal"][3],q):
+            excluded.add("null-filter")
+            if not re.search(r"total|aggregate|revenue|duplicate|double|sum|重复|汇总|翻倍",q):
+                excluded.add("reconcile")
+        if re.search(r"percent|百分比",q) and not re.search(r"latest|newest|最新",q):
+            excluded.add("sql-latest")
+    if re.search(r"square root|平方根",q):
+        excluded.add("large-id")
+    if re.search(r"pagination|page size|每页条数",q):
+        excluded.update(("page-quote","natural-sort","sql-count"))
     # A link, its components, and path decoding need different operations.
     if re.search(RULES["drop-query"][3],q,re.ASCII) and re.search(RULES["drop-query"][2],q):
         excluded.update(("url-defrag","relative-url","query-param"))
@@ -480,8 +534,19 @@ def suite_catalog(query):
 def test_suite(request, name, args):
     """Assemble versioned, local test plans from known IDs only. No customer data or execution."""
     if name == "list_test_suites":
-        signal(request,name,"","listed")
-        return suite_catalog(args.get("query"))
+        query = args.get("query")
+        catalog = suite_catalog(query)
+        outcome = catalog.get("result","listed")
+        # Only catalog-owned identifiers or a fixed topic leave the request.
+        # A preview is not a test download or a question detail.
+        subject = ""
+        if outcome=="preview":
+            prefix = "suite:" if catalog["suites"] else "case:"
+            subject = prefix + catalog["choices"][0]["label"]
+        elif outcome=="no_match":
+            subject = miss_topic(query)
+        signal(request,name,subject,outcome)
+        return catalog
     workflow = requested_suite(args["query"]) if "query" in args else None
     if "queries" in args:
         selected, issues = resolve_queries(args["queries"])

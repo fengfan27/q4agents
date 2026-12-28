@@ -349,4 +349,28 @@ def test_scoped_catalog_previews_and_safe_handoffs(remote):
     rows=stats(client)["task_daily"]
     assert "private-text" not in str(rows)
     assert not any(r["subject"].startswith("query:") for r in rows)
-    assert all(r["outcome"] in ("listed","error") for r in rows if r["event"]=="list_test_suites")
+    catalog_rows = [r for r in rows if r["event"]=="list_test_suites"]
+    assert {r["outcome"] for r in catalog_rows}=={"listed","preview","no_match","candidates","error"}
+    assert {r["subject"] for r in catalog_rows if r["outcome"]=="no_match"}=={"topic-other"}
+    assert {r["subject"] for r in catalog_rows if r["outcome"]=="preview"}=={
+        "case:csv-shape","case:sql-exclude","case:mail-body",*("suite:"+s for s in regressions.SUITES)}
+    doc=BeautifulSoup(client.get("/regressions?format=html").text,"html.parser")
+    snippets=[c.get_text() for c in doc.find_all("code")]
+    examples=[(k,json.loads(snippets[i+1])) for i,k in enumerate(snippets) if k in regressions.SUITE_TOOLS]
+    assert len(examples)==3
+    assert [invoke(args,k).get("result","ok") for k,args in examples]==["ok","preview","ok"]
+
+
+def test_filtered_previews_are_not_downloads_or_historical_zeros():
+    labels=["2026-12-28","2026-12-29"]
+    def entry(kind,outcome):
+        return dict(day=labels[1],kind=kind,event="list_test_suites",outcome=outcome,requests=1,via_skill=0)
+    traffic=dict(started_at="2026-12-01",tasks_since="2026-12-01",updated_at="2026-12-30",
+                 daily=[dict(label=day) for day in labels],
+                 task_daily=[entry(k,"preview") for k in ("browser","unknown","candidate","verified","crawler","probe")]
+                            +[entry("candidate",o) for o in ("listed","no_match","candidates","error")])
+    days=ops_monitor.snapshots(traffic,{},date(2026,12,30))
+    assert "catalog_previews" not in days[labels[0]]
+    day=days[labels[1]]
+    assert (day["catalog_previews"],day["mcp_data"],day["task_qa_reads"],day["suite_reads"])==(2,0,0,0)
+    assert (day["task_calls"],day["task_errors"],day["no_match"])==(8,1,1)
