@@ -1,6 +1,6 @@
 # 在庫がちょうどゼロになると、なぜ商品ごと消えるのか
 
-[English](README.md) · [简体中文](README.zh-CN.md) · **日本語** · [CLI のソース](client.py)
+[English](README.md) · [简体中文](README.zh-CN.md) · **日本語** · [CLI のソース](client.py) · [Node.js で MCP の整数を検証](mcp-integers.mjs)
 
 Q4Agents のリポジトリを開けるコーディングエージェントに、次の文を渡してみてください。回帰テストに使える例を一つ持ち帰ってもらいます。
 

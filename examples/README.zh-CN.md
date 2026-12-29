@@ -1,6 +1,6 @@
 # 库存刚好卖完，为什么整行商品都消失了？
 
-[English](README.md) · **简体中文** · [日本語](README.ja.md) · [命令行源码](client.py)
+[English](README.md) · **简体中文** · [日本語](README.ja.md) · [命令行源码](client.py) · [用 Node.js 检查 MCP 大整数](mcp-integers.mjs)
 
 把下面这段话交给能访问 Q4Agents 仓库的编程 Agent，让它带回一个可以加入回归测试的例子。
 

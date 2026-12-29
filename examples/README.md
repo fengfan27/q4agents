@@ -1,6 +1,6 @@
 # Why did a sold-out item disappear?
 
-**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [CLI source](client.py)
+**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [CLI source](client.py) · [Check MCP integers in Node.js](mcp-integers.mjs)
 
 Give this to a coding agent with access to the Q4Agents repository. Ask for one example you can use in a regression test.
 
