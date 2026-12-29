@@ -253,6 +253,11 @@ def test_qualified_tasks_do_not_fall_back_to_unrelated_operations(remote):
         ("Python get only registrable domain from URL hostname and port",None),
         ("SQLite null safe equality compare two columns with join",None),
         ("Python convert fiscal ISO week to date",None),
+        ("Python csv.DictWriter ignore extra keys",None),
+        ("Python UTF-8 byte length with BOM",None),
+        ("Python JSON allow duplicate keys keep all values",None),
+        ("Python zero based day of year from date",None),
+        ("Python compute page count from items per page and total items","page-ceil"),
     ):
         args={"query":query,"lang":"en"}
         assert regressions.matches(query)==([key] if key else [])
@@ -302,5 +307,45 @@ def test_descriptions_without_function_names(key,en,zh):
     ("from-week","Python convert fiscal ISO week to date"),
 ])
 def test_task_scope_for_export_and_aggregation(key,other):
+    assert key in regressions.incompatible_cases(other)
+    assert regressions.matches(other)==[]
+
+
+def test_catalog_titles_resolve_to_their_own_case():
+    for key in regressions.LATEST:
+        for field in ("title","title_zh"):
+            title=regressions.card(key)[field]
+            assert regressions.matches("  "+title+"  ")==[key]
+            assert key not in regressions.incompatible_cases(title)
+    assert regressions.matches("Python convert ISO week year and weekday to a calendar date") == ["from-week"]
+    assert regressions.matches("Python 把 ISO 周年、周数和星期转为公历日期") == ["from-week"]
+    assert regressions.matches("Python convert fiscal ISO week year and weekday to a calendar date") == []
+    assert regressions.matches("Python ISO week year in December") == ["iso-week"]
+
+
+@pytest.mark.parametrize("key,query", [
+    ("write-csv","Python export CSV cells containing commas and double quotes"),
+    ("excel-id","Excel 打开 CSV 后编号前面的零消失"),
+    ("csv-shape","CSV two columns share the same name and overwrite values"),
+    ("page-ceil","Python 记录总数按每页容量计算总页数"),
+    ("pad-code","Python zero pad an ID to a minimum of six digits"),
+])
+def test_table_tasks_by_symptom(key,query):
+    assert regressions.matches(query)==[key]
+
+
+@pytest.mark.parametrize("key,other", [
+    ("dict-extra","Python csv.DictWriter ignore extra keys"),
+    ("byte-count","Python UTF-8 byte length with BOM"),
+    ("rank-gap","SQLite RANK with gaps partition by group"),
+    ("page-offset","SQLite LIMIT OFFSET pagination with concurrent changes and tied scores"),
+    ("json-keys","Python JSON allow duplicate keys keep all values"),
+    ("zip-fill","Python zip strict reject unequal lists instead of padding with None"),
+    ("weighted-mean","Python rolling weighted average"),
+    ("fold-space","Python collapse whitespace but preserve newlines"),
+    ("day-index","Python zero based day of year from date"),
+    ("intersect","SQLite INTERSECT ALL common values keep duplicates"),
+])
+def test_import_and_report_scope(key,other):
     assert key in regressions.incompatible_cases(other)
     assert regressions.matches(other)==[]

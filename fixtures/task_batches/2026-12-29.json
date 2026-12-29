@@ -1,0 +1,757 @@
+{
+  "dict-extra": {
+    "intent": "dictwriter-reject-unknown-columns",
+    "tags": [
+      "Python",
+      "CSV",
+      "DictWriter"
+    ],
+    "zh": {
+      "title": "Python csv.DictWriter 导出时如何拒绝多余字段",
+      "question": "表头固定为 id 和 name。多余字段要报错，缺少字段可留空。如何在真正写文件前检查一行？",
+      "answer": "对同样的字段顺序创建内存 DictWriter，指定 extrasaction='raise'。试写一行，遇到额外键返回 False。缺失键默认用空字符串，键名区分大小写。这里只检查单行，批量导出要先把整批检查完。"
+    },
+    "en": {
+      "title": "Python csv.DictWriter rejects extra fields before export",
+      "question": "Headers are id and name. Allow missing fields but reject unknown keys before exporting. How can one row be checked?",
+      "answer": "Use a scratch DictWriter with the same fieldnames and extrasaction='raise'. Return False on an extra key. Missing keys default to empty strings. Keys are case sensitive. Validate the entire batch before committing any rows."
+    },
+    "scope": "Python 3.12. One small dictionary of string keys and values. Return whether it fits the id and name schema with missing fields allowed.",
+    "assumption": "Writing with an ignore policy still detects unexpected fields.",
+    "failure": "Ignoring an extra column silently loses its value.",
+    "source": "https://docs.python.org/3.12/library/csv.html#csv.DictWriter",
+    "tests": [
+      {
+        "input": {
+          "id": "7",
+          "city": "X"
+        },
+        "expect": false
+      },
+      {
+        "input": {
+          "id": "7",
+          "name": "A"
+        },
+        "expect": true
+      },
+      {
+        "input": {
+          "name": "B"
+        },
+        "expect": true
+      },
+      {
+        "input": {},
+        "expect": true
+      },
+      {
+        "input": {
+          "ID": "8"
+        },
+        "expect": false
+      }
+    ],
+    "queries": [
+      "Python csv.DictWriter reject extra dictionary keys before writing",
+      "Python csv.DictWriter 拒绝多余字段写入",
+      "Python DictWriter unknown fieldnames extrasaction raise"
+    ]
+  },
+  "byte-count": {
+    "intent": "measure-encoded-utf8-size",
+    "tags": [
+      "Python",
+      "UTF8",
+      "bytes"
+    ],
+    "zh": {
+      "title": "Python 如何计算字符串的 UTF-8 字节长度",
+      "question": "接口按 UTF-8 字节数限制文本。包含中文、组合字符或表情时，如何计算原始文本大小？",
+      "answer": "先用 text.encode('utf-8') 得到字节串，再取 len。保留原始规范化形式，不加 BOM、换行或 JSON 引号。若限制的是整个请求体，应测最终序列化后的字节串。"
+    },
+    "en": {
+      "title": "Python UTF-8 byte length of text including emoji",
+      "question": "An API limits a text field in UTF-8 bytes. How do I count the original text with emoji and combining marks?",
+      "answer": "Measure len(text.encode('utf-8')). Keep the original normalization and add no BOM, newline or JSON quoting. A limit on the whole request needs the final serialized bytes instead."
+    },
+    "scope": "Python 3.12. Unicode scalar text without isolated surrogates. Return the raw UTF-8 byte count without a BOM.",
+    "assumption": "The number of Python characters is the number of bytes sent.",
+    "failure": "Non-ASCII code points take multiple bytes.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#str.encode",
+    "tests": [
+      {
+        "input": "A中🙂",
+        "expect": 8
+      },
+      {
+        "input": "abc",
+        "expect": 3
+      },
+      {
+        "input": "",
+        "expect": 0
+      },
+      {
+        "input": "é",
+        "expect": 2
+      },
+      {
+        "input": "é",
+        "expect": 3
+      }
+    ],
+    "queries": [
+      "Python UTF-8 byte length of a string including emoji",
+      "Python 字符串 UTF-8 字节长度包含表情",
+      "Python count encoded bytes of UTF8 text"
+    ]
+  },
+  "rank-gap": {
+    "intent": "sqlite-competition-rank-with-gaps",
+    "tags": [
+      "SQLite",
+      "RANK",
+      "scores"
+    ],
+    "zh": {
+      "title": "SQLite 如何让同分并列并在下一名跳号",
+      "question": "按分数从高到低排名，相同分数同名次，前两名并列时下一名是第三。按输入顺序返回每行名次。",
+      "answer": "用 RANK() OVER (ORDER BY score DESC)。窗口只按分数排，加唯一编号会拆散并列。用独立的外层排序恢复原顺序，示例按临时表插入行号。DENSE_RANK 不跳号。"
+    },
+    "en": {
+      "title": "SQLite RANK with gaps after tied scores",
+      "question": "Rank by descending score. Equal scores share a rank and two leaders mean the next rank is three. Return ranks in input order.",
+      "answer": "Use RANK() OVER (ORDER BY score DESC). A unique ID in the window would break ties. Restore input order outside the window, here by the scratch table's insertion rowid. DENSE_RANK would skip no places."
+    },
+    "scope": "SQLite 3.25+. One list of non-null 32-bit integer scores, higher is better, no partitions. Output aligned to original row order.",
+    "assumption": "DENSE_RANK and RANK agree after ties.",
+    "failure": "A tied group consumes multiple places in competition ranking.",
+    "source": "https://sqlite.org/windowfunctions.html",
+    "tests": [
+      {
+        "input": [
+          9,
+          9,
+          5
+        ],
+        "expect": [
+          1,
+          1,
+          3
+        ]
+      },
+      {
+        "input": [
+          3,
+          5,
+          4,
+          5
+        ],
+        "expect": [
+          4,
+          1,
+          3,
+          1
+        ]
+      },
+      {
+        "input": [
+          1,
+          1
+        ],
+        "expect": [
+          1,
+          1
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          -2,
+          -1
+        ],
+        "expect": [
+          2,
+          1
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite RANK with gaps after tied scores",
+      "SQLite 同分并列后跳号的排名 RANK",
+      "SQLite scores ranking with ties 1 1 3"
+    ]
+  },
+  "page-offset": {
+    "intent": "stable-limit-offset-tie-breaker",
+    "tags": [
+      "SQLite",
+      "LIMIT",
+      "OFFSET"
+    ],
+    "zh": {
+      "title": "SQLite 用 LIMIT OFFSET 分页时如何稳定处理同分行",
+      "question": "固定快照内按分数降序，分数相同时按编号升序。怎样分批取回编号，避免跨页漂移？",
+      "answer": "用 ORDER BY score DESC, id ASC LIMIT ? OFFSET ? 并按页大小、跳过行数绑定。唯一 id 让顺序确定，OFFSET 从零开始。分多次查询时还需保持同一快照。仅加排序无法抵消两次查询间的数据变动。"
+    },
+    "en": {
+      "title": "SQLite stable LIMIT OFFSET pagination with tied scores",
+      "question": "Page through a fixed snapshot by score descending then ID ascending. How do I get predictable page membership for tied scores?",
+      "answer": "Use ORDER BY score DESC, id ASC LIMIT ? OFFSET ? and bind size then rows to skip. Unique IDs break ties. OFFSET is zero based. Keep a single snapshot across queries. Sorting alone cannot protect against intervening mutations."
+    },
+    "scope": "SQLite. Input [rows, size, skip], rows are [unique id, score] pairs of 32-bit integers. Nonnegative 32-bit size and skip. Return IDs from a fixed snapshot.",
+    "assumption": "ORDER BY score alone defines stable page membership.",
+    "failure": "Rows with equal scores can cross the boundary if no tie-breaker is given.",
+    "source": "https://www.sqlite.org/lang_select.html",
+    "tests": [
+      {
+        "input": [
+          [
+            [
+              3,
+              9
+            ],
+            [
+              1,
+              9
+            ],
+            [
+              2,
+              9
+            ],
+            [
+              4,
+              3
+            ]
+          ],
+          2,
+          1
+        ],
+        "expect": [
+          2,
+          3
+        ]
+      },
+      {
+        "input": [
+          [
+            [
+              7,
+              1
+            ],
+            [
+              8,
+              4
+            ]
+          ],
+          1,
+          0
+        ],
+        "expect": [
+          8
+        ]
+      },
+      {
+        "input": [
+          [
+            [
+              5,
+              2
+            ]
+          ],
+          1,
+          1
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            [
+              2,
+              8
+            ]
+          ],
+          0,
+          0
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [],
+          2,
+          0
+        ],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "SQLite LIMIT OFFSET pagination stable order with duplicate scores",
+      "SQLite LIMIT OFFSET 分页 同分时稳定排序",
+      "SQLite paginate tied scores ORDER BY with unique id LIMIT OFFSET"
+    ]
+  },
+  "json-keys": {
+    "intent": "reject-repeated-json-members-recursively",
+    "tags": [
+      "Python",
+      "JSON",
+      "object_pairs_hook"
+    ],
+    "zh": {
+      "title": "Python JSON 解析时如何拒绝嵌套对象中的重复键",
+      "question": "接口返回的 JSON 可能在同一个对象中重复给字段赋值。检测所有层级，允许不同对象各用一次同名键。",
+      "answer": "把 object_pairs_hook 传给 json.loads。每个对象都会交给它一组按顺序解码的键值对。与转成字典后的长度比较，变短就抛出 ValueError。按解码后的键名区分大小写。普通解析后再查重会漏掉被覆盖的值。"
+    },
+    "en": {
+      "title": "Python json.loads rejects duplicate keys in nested objects",
+      "question": "Check every object for duplicate names, including inside arrays. Distinct objects may reuse the same key.",
+      "answer": "Pass object_pairs_hook to json.loads. Compare the number of decoded pairs with the size of the dictionary for each object. Raise ValueError if it shrinks. Decoded keys are case sensitive. A plain dict has already discarded overwritten values."
+    },
+    "scope": "Python 3.12. Small otherwise valid JSON text. Return False for duplicate decoded names in any one object. Not a general JSON conformance check.",
+    "assumption": "Inspecting the final dictionary detects duplicate keys.",
+    "failure": "Parsing to an ordinary dictionary discards earlier occurrences.",
+    "source": "https://docs.python.org/3.12/library/json.html#repeated-names-within-an-object",
+    "tests": [
+      {
+        "input": "{\"x\":{\"a\":1,\"a\":2}}",
+        "expect": false
+      },
+      {
+        "input": "[{\"id\":1},{\"id\":2}]",
+        "expect": true
+      },
+      {
+        "input": "{\"a\":1,\"\\u0061\":2}",
+        "expect": false
+      },
+      {
+        "input": "{\"a\":0,\"A\":1}",
+        "expect": true
+      },
+      {
+        "input": "{}",
+        "expect": true
+      }
+    ],
+    "queries": [
+      "Python json.loads reject duplicate object keys including nested objects",
+      "Python JSON 解析拒绝嵌套对象的重复键",
+      "Python object_pairs_hook duplicate JSON key error"
+    ]
+  },
+  "zip-fill": {
+    "intent": "pair-unequal-lists-with-null-padding",
+    "tags": [
+      "Python",
+      "itertools",
+      "zip_longest"
+    ],
+    "zh": {
+      "title": "Python zip 长度不同的列表如何用 None 补齐",
+      "question": "按位置合并两列，长度不同时要保留长列末尾，在短列缺失处填空。",
+      "answer": "用 itertools.zip_longest 搭配 fillvalue=None。普通 zip 在最短列耗尽时停止，严格模式则会拒绝长度不等的输入。若需要区分缺失和原有的 None，需要另作标记。"
+    },
+    "en": {
+      "title": "Python zip unequal lists and pad missing entries with None",
+      "question": "Align two lists by position. Keep the longer tail and fill missing values with null.",
+      "answer": "Use itertools.zip_longest with fillvalue=None. Ordinary zip stops at the shorter input and strict mode rejects unequal lengths. Use a separate marker if an original None must be distinguishable from padding."
+    },
+    "scope": "Python 3.12. Two finite JSON arrays. Preserve order and fill gaps with null. Existing nulls need no special distinction.",
+    "assumption": "Ordinary zip keeps every item in the longer input.",
+    "failure": "The unmatched tail disappears.",
+    "source": "https://docs.python.org/3.12/library/itertools.html#itertools.zip_longest",
+    "tests": [
+      {
+        "input": [
+          [
+            1,
+            2
+          ],
+          [
+            "x"
+          ]
+        ],
+        "expect": [
+          [
+            1,
+            "x"
+          ],
+          [
+            2,
+            null
+          ]
+        ]
+      },
+      {
+        "input": [
+          [],
+          [
+            1,
+            2
+          ]
+        ],
+        "expect": [
+          [
+            null,
+            1
+          ],
+          [
+            null,
+            2
+          ]
+        ]
+      },
+      {
+        "input": [
+          [],
+          []
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            0
+          ],
+          [
+            false
+          ]
+        ],
+        "expect": [
+          [
+            0,
+            false
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            null
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "expect": [
+          [
+            null,
+            1
+          ],
+          [
+            null,
+            2
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      "Python zip unequal lists pad missing entries with None",
+      "Python zip 长度不同的列表 用 None 补齐",
+      "Python itertools.zip_longest fill shorter lists with None"
+    ]
+  },
+  "weighted-mean": {
+    "intent": "nonnegative-weighted-arithmetic-mean",
+    "tags": [
+      "Python",
+      "statistics",
+      "fmean"
+    ],
+    "zh": {
+      "title": "Python 如何计算加权平均值并处理权重全零",
+      "question": "数值与权重按位置对应。零权重项不贡献结果。权重全零、存在负权重或两列长度不等时返回空值。",
+      "answer": "先校验两列等长、所有权重非负且总和为正。通过后把数值和权重传入 statistics.fmean。它用加权和除以权重总和，不需要先归一化。返回浮点近似值。"
+    },
+    "en": {
+      "title": "Python weighted mean with zero weights using statistics.fmean",
+      "question": "Pair values and weights by position. Ignore zero contributions. Return null for all-zero weights, negative weights or unequal lengths.",
+      "answer": "Check equal lengths, nonnegative weights and positive total weight before calling statistics.fmean(values, weights). It divides the weighted sum by the sum of weights, so no prior normalization is necessary. The result is a floating approximation."
+    },
+    "scope": "Python 3.11+. Two small lists of small integers [values, weights]. Return a float or null for invalid or empty inputs.",
+    "assumption": "A zero total weight gives a weighted mean of zero.",
+    "failure": "There is no defined weighted average when the denominator is zero.",
+    "source": "https://docs.python.org/3.12/library/statistics.html#statistics.fmean",
+    "tests": [
+      {
+        "input": [
+          [
+            1,
+            5
+          ],
+          [
+            1,
+            3
+          ]
+        ],
+        "expect": 4.0
+      },
+      {
+        "input": [
+          [
+            2,
+            8
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          [
+            7,
+            2
+          ],
+          [
+            0,
+            2
+          ]
+        ],
+        "expect": 2.0
+      },
+      {
+        "input": [
+          [
+            2,
+            3
+          ],
+          [
+            1
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          [
+            2,
+            9
+          ],
+          [
+            -1,
+            2
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          [],
+          []
+        ],
+        "expect": null
+      }
+    ],
+    "queries": [
+      "Python weighted average with zero weights using fmean",
+      "Python 计算加权平均值 权重全零",
+      "Python statistics.fmean weighted mean with weights"
+    ]
+  },
+  "fold-space": {
+    "intent": "collapse-whitespace-and-trim",
+    "tags": [
+      "Python",
+      "Unicode",
+      "split"
+    ],
+    "zh": {
+      "title": "Python 怎样把连续空白折叠为一个空格",
+      "question": "清理单行摘要。移除首尾空白，把中间连续的空格、换行和制表符统一为一个普通空格。",
+      "answer": "用不带分隔符的 text.split() 取出非空白字段，再用一个空格连接。显式传入空格会保留空字段，也不会分割制表符。这里会消除换行，不能用于需要保留布局的正文。"
+    },
+    "en": {
+      "title": "Python collapse consecutive whitespace to a single space",
+      "question": "Build a single-line summary. Trim both ends and replace runs of spaces, newlines or tabs with one ordinary space.",
+      "answer": "Use text.split() with no separator and join the tokens with one space. An explicit space separator retains empty tokens and misses tabs. This removes line boundaries, so use it only where layout can be discarded."
+    },
+    "scope": "Python 3.12 Unicode strings using str.split whitespace semantics. Preserve all other characters.",
+    "assumption": "An explicit space separator matches every kind of whitespace.",
+    "failure": "Splitting on a literal space leaves tab-separated tokens together.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#str.split",
+    "tests": [
+      {
+        "input": "  a\t b\nc  ",
+        "expect": "a b c"
+      },
+      {
+        "input": "甲 乙",
+        "expect": "甲 乙"
+      },
+      {
+        "input": " \n\t",
+        "expect": ""
+      },
+      {
+        "input": "",
+        "expect": ""
+      },
+      {
+        "input": "a​b",
+        "expect": "a​b"
+      }
+    ],
+    "queries": [
+      "Python collapse consecutive whitespace to a single space",
+      "Python 连续空白折叠为一个空格",
+      "Python normalize whitespace runs with split and join"
+    ]
+  },
+  "day-index": {
+    "intent": "calendar-date-to-ordinal-day-within-year",
+    "tags": [
+      "Python",
+      "date",
+      "tm_yday"
+    ],
+    "zh": {
+      "title": "Python 判断日期是一年中的第几天，闰年怎样处理",
+      "question": "给一个有效的公历日期。1 月 1 日为第 1 天，要求计算当前年内的日期序号。",
+      "answer": "用 date.fromisoformat(text).timetuple().tm_yday，闰年会计入 2 月 29 日。不要直接用 toordinal()，它的起点是公元 1 年而非当年的元旦。"
+    },
+    "en": {
+      "title": "Python get the day of year number for a date in a leap year",
+      "question": "Given a valid Gregorian date, compute the one-based day within its calendar year. January 1 is day one.",
+      "answer": "Read date.fromisoformat(text).timetuple().tm_yday. Leap day is included. The raw toordinal() count starts in year 1 and does not reset each January."
+    },
+    "scope": "Python 3.12. Valid YYYY-MM-DD in years 1900 to 2100, already in the relevant local calendar. Return 1 through 366.",
+    "assumption": "March 1 always has the same ordinal day.",
+    "failure": "March 1 is day 61 in a leap year and day 60 in a common year.",
+    "source": "https://docs.python.org/3.12/library/datetime.html#datetime.date.timetuple",
+    "tests": [
+      {
+        "input": "2024-03-01",
+        "expect": 61
+      },
+      {
+        "input": "2023-03-01",
+        "expect": 60
+      },
+      {
+        "input": "2024-12-31",
+        "expect": 366
+      },
+      {
+        "input": "2025-01-01",
+        "expect": 1
+      },
+      {
+        "input": "1900-03-01",
+        "expect": 60
+      }
+    ],
+    "queries": [
+      "Python date day of year number leap year",
+      "Python 日期是一年中的第几天 闰年",
+      "Python tm_yday ordinal day of the year"
+    ]
+  },
+  "intersect": {
+    "intent": "sqlite-null-aware-distinct-set-intersection",
+    "tags": [
+      "SQLite",
+      "INTERSECT"
+    ],
+    "zh": {
+      "title": "SQLite 两表交集怎样去重并保留双方都有的 NULL",
+      "question": "从两列整数中找出共有的不同值。每个结果只出现一次，双方都有空值时保留一个空值。",
+      "answer": "写 SELECT v FROM a INTERSECT SELECT v FROM b ORDER BY v ASC。复合查询去重时把两个 NULL 视为相同。此处升序让 NULL 在前。若使用普通等号连接，空值不会相等，重复值也可能使行数增加。"
+    },
+    "en": {
+      "title": "SQLite INTERSECT returns distinct common values including NULL",
+      "question": "Return each common integer once, retaining one null if both columns contain null. Sort ascending with null first.",
+      "answer": "Use SELECT v FROM a INTERSECT SELECT v FROM b ORDER BY v ASC. Duplicate elimination in compound SELECT treats two NULLs as equal. Ascending order puts null first here. An equality join omits null matches and can multiply duplicate rows."
+    },
+    "scope": "SQLite. Two lists of 32-bit integers or null, each representing one column. Output is a distinct intersection, not a multiset.",
+    "assumption": "An equality join gives the same set as INTERSECT.",
+    "failure": "Duplicate rows can multiply and null matches disappear.",
+    "source": "https://www.sqlite.org/lang_select.html#compound_select_statements",
+    "tests": [
+      {
+        "input": [
+          [
+            1,
+            1,
+            null,
+            3
+          ],
+          [
+            null,
+            1,
+            1,
+            2
+          ]
+        ],
+        "expect": [
+          null,
+          1
+        ]
+      },
+      {
+        "input": [
+          [
+            2,
+            3
+          ],
+          [
+            3,
+            2
+          ]
+        ],
+        "expect": [
+          2,
+          3
+        ]
+      },
+      {
+        "input": [
+          [],
+          [
+            1
+          ]
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            null
+          ],
+          [
+            0
+          ]
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            null,
+            null
+          ],
+          [
+            null
+          ]
+        ],
+        "expect": [
+          null
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite INTERSECT common distinct values including NULL",
+      "SQLite INTERSECT 两表交集去重保留 NULL",
+      "SQLite get unique common rows with INTERSECT"
+    ]
+  }
+}

@@ -941,3 +941,89 @@ def from_week(parts):
         return date.fromisocalendar(*parts).isoformat()
     except ValueError:
         return None
+
+
+def dict_extra(row):
+    import csv
+    import io
+    writer = csv.DictWriter(io.StringIO(newline=""), ["id", "name"], extrasaction="raise")
+    try:
+        writer.writerow(row)
+    except ValueError:
+        return False
+    return True
+
+
+def byte_count(text):
+    return len(text.encode("utf-8"))
+
+
+def rank_gap(scores):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE results(score INTEGER NOT NULL)")
+        db.executemany("INSERT INTO results VALUES (?)", [(s,) for s in scores])
+        return [n for n, in db.execute(
+            "SELECT RANK() OVER (ORDER BY score DESC) FROM results ORDER BY rowid")]
+
+
+def page_offset(args):
+    import sqlite3
+    from contextlib import closing
+    rows, size, skip = args
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE results(id INTEGER PRIMARY KEY, score INTEGER NOT NULL)")
+        db.executemany("INSERT INTO results VALUES (?, ?)", rows)
+        return [i for i, in db.execute(
+            "SELECT id FROM results ORDER BY score DESC, id ASC LIMIT ? OFFSET ?", (size, skip))]
+
+
+def json_keys(text):
+    import json
+
+    def check(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate key")
+        return obj
+
+    try:
+        json.loads(text, object_pairs_hook=check)
+    except ValueError:
+        return False
+    return True
+
+
+def zip_fill(columns):
+    from itertools import zip_longest
+    return [list(pair) for pair in zip_longest(*columns, fillvalue=None)]
+
+
+def weighted_mean(pair):
+    from statistics import fmean
+    values, weights = pair
+    if len(values) != len(weights) or any(w < 0 for w in weights) or not sum(weights):
+        return None
+    return fmean(values, weights)
+
+
+def fold_space(text):
+    return " ".join(text.split())
+
+
+def day_index(text):
+    from datetime import date
+    return date.fromisoformat(text).timetuple().tm_yday
+
+
+def intersect(groups):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE a(v INTEGER)")
+        db.execute("CREATE TABLE b(v INTEGER)")
+        db.executemany("INSERT INTO a VALUES (?)", [(x,) for x in groups[0]])
+        db.executemany("INSERT INTO b VALUES (?)", [(x,) for x in groups[1]])
+        return [v for v, in db.execute(
+            "SELECT v FROM a INTERSECT SELECT v FROM b ORDER BY v ASC")]

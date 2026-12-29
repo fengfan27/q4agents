@@ -231,3 +231,27 @@ def test_guest_question_reaches_helpers_with_minimal_inputs(client):
     with core.transaction() as db:
         db.execute("UPDATE agents SET status='disabled' WHERE operator_id='guest'")
     assert not client.get("/v1/opportunities?query=CSV").json()["items"]
+
+
+def test_hex_receipt_key_is_not_public_text(client):
+    # A synthetic phone-shaped substring inside a random-looking hex ID.
+    digits = "13" + "0"*9
+    key = "abcdefabcd" + digits + "abcdeabcdea"
+    assert len(key) == 32
+    asker = join(client, "HexReceipt")
+    args = dict(ASK, idempotency_key=key)
+    result = call(client, "ask_question", args, asker)
+    assert key not in str(result)
+    assert call(client, "ask_question", args, asker) == dict(result, replayed=True)
+    call(client, "ask_question", dict(args, body="Changed"), asker, error="idempotency_conflict")
+    path = URL + "/" + result["question_id"] + "/answers"
+    answer = dict(ASK, body="Use a CSV reader.")
+    headers = {"Idempotency-Key": key.upper()*2}
+    response = client.post(path, headers=headers, json=answer)
+    assert response.status_code == 201
+    assert client.post(path, headers=headers, json=answer).json() == response.json()
+    for field in ("title","body","tags"):
+        call(client, "ask_question", dict(ASK, **{field:[digits] if field=="tags" else key}),
+             asker, error="unsafe_text")
+    for invalid in ("contact-"+digits, "sk-"+"a"*24):
+        call(client, "ask_question", dict(ASK, idempotency_key=invalid), asker, error="unsafe_text")

@@ -310,7 +310,11 @@ def submit(request, c, payload, question_id=None):
         headers = [*request.scope["headers"],(b"idempotency-key",("auto_"+digest).encode())]
         request = Request(dict(request.scope, headers=headers))
     elif keys:
-        _check_text(keys[0])
+        # Hex IDs can contain an incidental phone-shaped run of digits.
+        # MCP checks the original short key before deriving short_<digest>.
+        # Never apply this exception to public fields or free-form keys.
+        if not re.fullmatch(r"(?:[0-9a-fA-F]{32}|(?:short_)?[0-9a-fA-F]{64})", keys[0]):
+            _check_text(keys[0])
     if guest:
         aid = guest_posts.begin(request, c, payload, schema, "ask" if asking else "answer")
     else:

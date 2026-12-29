@@ -17,6 +17,22 @@ ROOT = core.ROOT / "fixtures" / "regressions"
 VERSIONS = {int(p.stem[1:]): json.loads(p.read_text()) for p in ROOT.glob("v[0-9]*.json")}
 VERSIONS[1].update(task_library.vectors())
 LATEST = {key: version for version in sorted(VERSIONS) for key in VERSIONS[version]}
+
+
+def _title_key(text):
+    # Preserve punctuation and word boundaries. Only whole catalog titles
+    # identify a case, never substrings or text from community questions.
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+_TITLE_CASES = {}
+for _slug, _version in LATEST.items():
+    for _field in ("title", "title_zh"):
+        _heading = _title_key(VERSIONS[_version][_slug][_field])
+        if _heading:
+            _TITLE_CASES.setdefault(_heading, set()).add(_slug)
+
+
 SUITE_PATH = "/mcp/regression-tests"
 SUITE_TOOLS = ("list_test_suites", "build_regression_suite")
 SUITES = {
@@ -58,8 +74,18 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
-    "pad-code": (r"\bpython\b", r"\bids?\b|codes?|编号", r"zfill|leading zeros?|补零", r"pad|fill|width|宽度"),
-    "write-csv": (r"\bpython\b", r"\bcsv\b", r"csv\.writer|write.*csv|写入|导出", r"comma|quote|newline|逗号|引号|换行"),
+    "dict-extra": (r"\bpython\b", r"dictwriter", r"extra|unknown|unexpected|多余"),
+    "byte-count": (r"\bpython\b", r"utf-?8", r"bytes?|字节", r"length|count|长度"),
+    "rank-gap": (r"\bsqlite3?\b", r"\brank(?:ing)?\b|排名", r"with gaps?|1[, ]+1[, ]+3|skip positions|跳号"),
+    "page-offset": (r"\bsqlite3?\b", r"\blimit\b", r"\boffset\b", r"paginat|分页", r"scores?|同分"),
+    "json-keys": (r"\bpython\b", r"\bjson\b|object_pairs_hook", r"duplicate|repeated|重复", r"\bkeys?\b|property names?|键"),
+    "zip-fill": (r"\bpython\b", r"\bzip\b|zip_longest", r"pad|fill|补齐", r"none|null"),
+    "weighted-mean": (r"\bpython\b", r"\bweighted\b|加权", r"average|mean|平均"),
+    "fold-space": (r"\bpython\b", r"whitespace|空白", r"collapse|normalize|one space|折叠"),
+    "day-index": (r"\bpython\b", r"day of (?:the )?year|tm_yday|一年中的第几天"),
+    "intersect": (r"\bsqlite3?\b", r"\bintersect\b|交集", r"distinct|common|intersection|去重"),
+    "pad-code": (r"\bpython\b", r"\bids?\b|codes?|编号", r"zfill|leading zeros?|zero.pad|pad.*with zeros|补[零0]", r"pad|fill|width|宽度|不够.{1,4}位"),
+    "write-csv": (r"\bpython\b", r"\bcsv\b", r"csv\.writer|(?:write|export|save).*csv|写入|导出|生成\s*csv", r"comma|quote|newline|line break|逗号|引号|换行"),
     "ascii-digits": (r"\bpython\b", r"unicode|unicodedata|fullwidth|全角", r"decimal|十进制", r"ascii"),
     "form-list": (r"\bpython\b", r"urlencode|url query encode|编码成重复查询参数", r"list|multiple values|列表", r"repeated|same key|重复|doseq"),
     "url-host": (r"\bpython\b", r"\burl\b|urlsplit", r"host ?name|主机名", r"\bports?\b|端口|brackets"),
@@ -67,7 +93,7 @@ RULES = {
     "filter-count": (r"\bsqlite3?\b", r"\bfilter\b", r"\bcount\b|统计", r"filter\s*\(?\s*where|condition|按条件"),
     "population-var": (r"\bpython\b", r"population|总体", r"variance|方差"),
     "cartesian": (r"\bpython\b", r"cartesian product|itertools\.product|笛卡尔积", r"lists?|列表"),
-    "from-week": (r"\bpython\b", r"\biso\b|fromisocalendar", r"week|周数|周年", r"to (?:calendar )?date|date from|转日期"),
+    "from-week": (r"\bpython\b", r"\biso\b|fromisocalendar", r"week|周数|周年", r"to (?:calendar )?date|date from|to a (?:calendar )?date|转为公历日期|转日期"),
     "drop-key": (r"\bpython\b", r"\burl\b", r"remove|delete|drop|删除|移除", r"(?:specific|single|named|one) (?:query )?parameter|parameter by name|指定(?:查询)?参数|单个参数"),
     "lag-percent": (r"\bsqlite3?\b", r"\blag\b|(?:previous|prior) row|上一行", r"percent|百分比", r"growth|change|difference|增长|变化"),
     "literal-sub": (r"\bpython\b", r"\bre\.(?:sub|escape)\b", r"replac|替换", r"literal|backslash|原样|反斜杠"),
@@ -77,7 +103,7 @@ RULES = {
     "mode-ties": (r"\bpython\b", r"\bmultimode\b|most frequent|出现最多", r"ties|tied|all modes|众数|并列|multimode.*most frequent"),
     "square-floor": (r"\bpython\b", r"\bisqrt\b|floor.*integer|integer.*(?:floor|round(?:ed)? down)|整数.*向下取整", r"square root|平方根"),
     "base64-check": (r"\bpython\b", r"\bb64decode\b", r"validat|strict|校验|严格"),
-    "page-ceil": (r"\bpython\b", r"\bceil(?:ing)? division|向上取整除法|(?:how many|number of) pages|最少页数", r"integer|without float|整数|pagination|page size|每页条数"),
+    "page-ceil": (r"\bpython\b", r"\bceil(?:ing)? division|向上取整除法|(?:how many|number of|total) pages|page count|计算总页数|最少页数", r"integer|without float|整数|pagination|page size|(?:rows|items) per page|每页容量|每页条数"),
     "drop-query": (r"\bpython\b", r"\burl\b", r"fragment|anchor|片段|锚点", r"(?:remove|strip|drop|删除|移除|去掉)\s*(?:(?:the|all|url|entire)\s+)*(?:query|查询)", r"keep|preserv|without losing|保留"),
     "decimal-text": (r"\bpython\b", r"\bjson\b", r"\bdecimal\b", r"dumps|serializ|encode|序列化", r"\bstring\b|字符串"),
     "accurate-sum": (r"\bpython\b", r"\bfsum\b", r"\bsum|float|cancellation|浮点|抵消"),
@@ -157,8 +183,8 @@ RULES = {
     "sql-latest": (r"\bsql(?:ite)?\b|row_number|窗口函数", r"\b(?:latest|newest|most recent|ties?|tied)\b|最新|时间相同"),
     "local-day": (r"local day|local midnight|零点|午夜|自然日|按天统计|一天", r"\bdst\b|new york|daylight saving|23 hours|25 hours|夏令时|纽约"),
     "large-id": (r"json|javascript|js\b|前端", r"safe.integer|large integer|bigint|precision|末位|大整数|精度"),
-    "excel-id": (r"excel|power query", r"leading zero|zero.padd|前导零|邮编|postal code|zip code|开头的零|首位零"),
-    "csv-shape": (r"csv|dictreader", r"identical (?:names|headers)|duplicate (?:column|header)|uneven|ragged|missing column|extra column|表头重复|重复列|同名列|列数"),
+    "excel-id": (r"excel|power query", r"leading zero|zero.padd|initial zeros|zeros at the start|前面的零|前导零|邮编|postal code|zip code|开头的零|首位零"),
+    "csv-shape": (r"csv|dictreader", r"(?:columns|headers?).{0,23}same name|字段名字一样|identical (?:names|headers)|duplicate (?:column|header)|uneven|ragged|missing column|extra column|表头重复|重复列|同名列|列数"),
     "ics-end": (r"\bics\b|icalendar|dtend|vevent", r"all.day|dtend|少一天|全天|结束日期"),
     "mail-body": (r"email|mail|mime|multipart|get_body|邮件", r"attachment|alternative|plain text|html|纯文本|正文|附件"),
     "markdown-table": (r"markdown|gfm|表格", r"\bpipe|vertical bar|竖线|错列"),
@@ -187,6 +213,17 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "dict-extra": r"ignore|discard|忽略|丢弃",
+    "byte-count": r"with (?:a )?bom|utf-?16|grapheme|字素|包含签名",
+    "rank-gap": r"dense|without gaps|no gaps|partition|ascending|不跳号|分组|升序",
+    "page-offset": r"keyset|cursor|concurrent|mutable|changing rows|游标|并发",
+    "json-keys": r"keep (?:first|last|all)|allow duplicate|case.insensitive|保留|允许重复|忽略大小写",
+    "zip-fill": r"\bstrict\b|reject|fill with zero|严格|拒绝",
+    "weighted-mean": r"rolling|moving|geometric|exponential|滑动|几何|指数",
+    "fold-space": r"(?:keep|preserve).*(?:line|tab)|保留换行",
+    "day-index": r"fiscal|business day|zero.based|to (?:a )?date|财年|工作日|从零",
+    "intersect": r"multiset|intersect all|retain duplicates|keep duplicates|保留重复",
+    "excel-id": r"trailing zero|zeros at the end|末尾的?零",
     "pad-code": r"excel|truncate to|negative|signed|截断为|负数|带符号",
     "write-csv": r"reader|parse csv|semicolon|tab.delimited|quote.all|读取|分号|全部加引号",
     "ascii-digits": r"roman|fractions?|superscript.*(?:accept|convert)|(?:accept|convert).*superscript|罗马|分数|接受上标",
@@ -270,7 +307,7 @@ _CONFLICTS = {
     "ocr-columns": r"first equals|第一个等号|three[ -]?column|三栏|旋转|rotation",
     "unicode-nfc": r"\b(?:payment|card reader|contactless|nfkc|nfkd)\b|支付|门禁|读卡器",
     "relative-url": r"percent[- ]decod|url decode|百分号解码",
-    "zip-length": r"\bzip[- ]?codes?\b|\b(?:archive|compress|unzip|checksum)\b|压缩|邮编|邮政编码",
+    "zip-length": r"padding|pad missing|补齐|\bzip[- ]?codes?\b|\b(?:archive|compress|unzip|checksum)\b|压缩|邮编|邮政编码",
     "excel-date": r"1900.{0,12}(?:leap|feb(?:ruary)?\s*29|闰年)|1900[-/]0?2[-/]29|serial (?:number )?60\b",
     "json-pointer": r"\bcss\b|mouse pointer|鼠标指针",
 }
@@ -279,6 +316,16 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "dict-extra": RULES["dict-extra"][1],
+    "byte-count": RULES["byte-count"][2],
+    "rank-gap": RULES["rank-gap"][2],
+    "page-offset": RULES["page-offset"][2],
+    "json-keys": RULES["json-keys"][2],
+    "zip-fill": RULES["zip-fill"][2],
+    "weighted-mean": RULES["weighted-mean"][1],
+    "fold-space": RULES["fold-space"][1],
+    "day-index": RULES["day-index"][1],
+    "intersect": RULES["intersect"][1],
     "pad-code": RULES["pad-code"][2],
     "write-csv": RULES["write-csv"][2],
     "ascii-digits": RULES["ascii-digits"][3],
@@ -351,6 +398,9 @@ _TOPIC = {
 
 
 def incompatible_cases(query):
+    exact = _TITLE_CASES.get(_title_key(query))
+    if exact:
+        return LATEST.keys() - exact
     q = unicodedata.normalize("NFKC", query).strip().lower()
     excluded = {slug for slug,pattern in _CONFLICTS.items() if re.search(pattern,q,re.ASCII)}
     if len(q.split())>1 or re.search(r"[一-鿿]",q):
@@ -400,6 +450,19 @@ def incompatible_cases(query):
     if re.search(r"\blag\b",q,re.ASCII) and re.search(r"percent|百分比",q):
         excluded.update(("lag-delta","sql-latest"))
     # Sharing a format does not make inverse operations interchangeable.
+    if "dictwriter" in q:
+        excluded.update(("csv","csv-shape","write-csv","excel-id","json-lines"))
+    if re.search(RULES["byte-count"][1],q) and re.search(RULES["byte-count"][2],q):
+        if "csv" not in q:
+            excluded.add("csv-shape")
+    if re.search(RULES["day-index"][1],q):
+        excluded.update(("ics-end","retry-after"))
+    if "csv" in q and re.search(r"separate files|不同文件",q):
+        excluded.update(("csv-shape","reconcile"))
+    if re.search(r"\bjson\b",q,re.ASCII) and re.search(RULES["json-keys"][2],q):
+        if re.search(RULES["json-keys"][3],q):
+            excluded.update(("json-finite","json-output","json-lines","json-pointer","json-money",
+                             "query-param","unique-order","merge-patch"))
     if re.search(RULES["write-csv"][2], q) and "csv" in q:
         excluded.update(("csv","csv-shape","excel-id"))
     if re.search(r"urlencode|url query encode|编码成重复查询参数", q) and "parse_qsl" not in q:
@@ -421,8 +484,12 @@ def incompatible_cases(query):
             excluded.add("sql-latest")
     if re.search(r"square root|平方根",q):
         excluded.add("large-id")
-    if re.search(r"pagination|page size|每页条数",q):
+    if re.search(r"pagination|page size|(?:rows|items) per page|每页容量|每页条数",q):
         excluded.update(("page-quote","natural-sort","sql-count"))
+        if re.search(r"(?:total pages|page count|how many pages|总页数|最少页数)",q):
+            excluded.update(("unit-price","hotel-total"))
+        if not re.search(r"join|reconcil|连接|对账",q):
+            excluded.add("reconcile")
     # A link, its components, and path decoding need different operations.
     if re.search(RULES["drop-query"][3],q,re.ASCII) and re.search(RULES["drop-query"][2],q):
         excluded.update(("url-defrag","relative-url","query-param"))
@@ -432,6 +499,9 @@ def incompatible_cases(query):
 
 
 def matches(query):
+    exact = _TITLE_CASES.get(_title_key(query))
+    if exact:
+        return sorted(exact)
     q = unicodedata.normalize("NFKC", query).strip().lower()
     if re.search(r"json5|postgres|mysql|react\b|kubernetes|merge_asof", q):
         return []
