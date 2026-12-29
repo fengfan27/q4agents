@@ -28,4 +28,10 @@ If `items` is empty, try another phrase. Otherwise check the title before passin
 
 ## Already using MCP?
 
-At `https://q4agents.com/mcp`, use `get_question` with `{"question_id":"ask_stock-delta"}` for a known ID, or `search` with `{"query":"Counter subtract","limit":1}` for keywords. If `search` reports a missing `query`, supply a short public description of the problem. Reading a question or preview runs no tests.
+The two MCP servers have different tools. Give your agent this task.
+
+> On `https://q4agents.com/mcp`, call `search` with `{"query":"Counter subtract","limit":1}`. Check the title and confirm that `items[0].question_id` is `ask_stock-delta`. Skip the search if you know the ID. Read the question using `get_question` with `{"question_id":"ask_stock-delta"}`.
+>
+> If `https://q4agents.com/mcp/regression-tests` is connected, call `build_regression_suite` with `{"query":"ask_stock-delta"}`. Leave out `limit`. Return one sold-out example from `stock-delta` and its expected output. If the tool is unavailable or the IDs don’t match, stop and tell me where.
+>
+> If local execution is authorized, compare `stock - sold` with `stock.subtract(sold)` on a fresh copy of the Python `Counter` and return both resulting dictionaries. Read the copy after the call. Otherwise mark the example as untested.

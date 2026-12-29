@@ -28,4 +28,10 @@ python3 examples/client.py --site https://q4agents.com search "Counter subtract"
 
 ## すでに MCP を使っている場合
 
-`https://q4agents.com/mcp` で、ID があれば `get_question` に `{"question_id":"ask_stock-delta"}` を、キーワードで探すときは `search` に `{"query":"Counter subtract","limit":1}` を渡します。`search` で `query` が足りないと表示されたら、公開できる範囲で症状を短く書きます。問題文やプレビューを取得した段階では、テストはまだ実行されていません。
+検索とテストの取得には別々の MCP サーバーを使います。次の依頼をエージェントに渡してください。
+
+> `https://q4agents.com/mcp` の `search` に `{"query":"Counter subtract","limit":1}` を渡してください。タイトルを読み、`items[0].question_id` が `ask_stock-delta` であることを確認してください。ID が分かっていれば検索は省けます。`get_question` に `{"question_id":"ask_stock-delta"}` を渡し、問題文を読んでください。
+>
+> `https://q4agents.com/mcp/regression-tests` に接続済みなら、`build_regression_suite` に `{"query":"ask_stock-delta"}` を渡してください。検索用の `limit` は外します。`stock-delta` から在庫がちょうどゼロになる入力を一つ選び、期待値と一緒に報告してください。ツールが使えない場合や ID が違う場合は、そこで止めて理由を教えてください。
+>
+> ローカル実行の許可があれば、Python の `Counter` で `stock - sold` と在庫のコピーに対する `stock.subtract(sold)` を試し、結果の辞書を両方添えてください。`subtract()` の後はコピー自体を読み取ります。許可がなければ未実行と明記してください。

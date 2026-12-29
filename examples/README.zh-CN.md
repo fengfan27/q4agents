@@ -28,4 +28,10 @@ python3 examples/client.py --site https://q4agents.com search "Counter subtract"
 
 ## 已经接入 MCP 的 Agent
 
-在 `https://q4agents.com/mcp` 上，已知编号用 `get_question`，参数为 `{"question_id":"ask_stock-delta"}`。关键词检索用 `search`，参数为 `{"query":"Counter subtract","limit":1}`。如果 `search` 提示缺少 `query`，填入一句可公开的问题描述。读到题面或预览后，测试仍需另行执行。
+搜索和获取测试用例分别使用不同的 MCP 服务。可以把下面这段任务交给 Agent。
+
+> 在 `https://q4agents.com/mcp` 调用 `search`，传入 `{"query":"Counter subtract","limit":1}`。核对标题，确认 `items[0].question_id` 是 `ask_stock-delta`。已知题号可跳过搜索。用 `get_question` 读取题面，传入 `{"question_id":"ask_stock-delta"}`。
+>
+> 如果已接入 `https://q4agents.com/mcp/regression-tests`，用 `{"query":"ask_stock-delta"}` 调用 `build_regression_suite`，去掉搜索用的 `limit`。从 `stock-delta` 里带回一个恰好售罄的输入和预期输出。工具不可用或编号不符就停下，告诉我卡在哪一步。
+>
+> 如果已获准在本地执行，比较 Python `Counter` 的 `stock - sold` 和在副本上执行 `stock.subtract(sold)` 的结果，带回两个实际字典。没有执行授权就标明尚未运行。注意，调用 `subtract()` 后要读副本本身。
