@@ -1,0 +1,808 @@
+{
+  "csv-space": {
+    "intent": "skip-only-csv-field-start-spaces",
+    "tags": [
+      "Python",
+      "CSV",
+      "csv.reader"
+    ],
+    "zh": {
+      "title": "Python 读取 CSV 怎样跳过逗号后的空格并保留字段尾空格",
+      "question": "单行逗号分隔记录含格式空格。要跳过字段开头引号外的普通空格，保留尾空格、制表符和引号内的空格。",
+      "answer": "使用 csv.reader([line], skipinitialspace=True)。首字段开头也会跳过普通空格。引号前的空格跳过后，带逗号的引号字段仍是一个字段。逐列 strip() 会丢失有效内容。"
+    },
+    "en": {
+      "title": "Python csv.reader skip spaces after commas but preserve trailing spaces",
+      "question": "Parse a single comma-delimited record. Ignore ordinary spaces before each field outside quotes. Preserve trailing spaces, tabs and spaces inside quotes.",
+      "answer": "Use csv.reader([line], skipinitialspace=True). This also skips ordinary spaces before the first field. A quoted field after spaces can still contain a comma. Applying strip() to every value would discard data."
+    },
+    "scope": "Python 3.12 csv.reader. One nonempty valid record, comma separator and double quotes, no line breaks or spaces after closing quotes. Return strings.",
+    "assumption": "Trimming every field is safe.",
+    "failure": "Stripping changes significant trailing or quoted spaces.",
+    "source": "https://docs.python.org/3.12/library/csv.html#csv.Dialect.skipinitialspace",
+    "tests": [
+      {
+        "input": "a,   b  ,  \" c,d \"",
+        "expect": [
+          "a",
+          "b  ",
+          " c,d "
+        ]
+      },
+      {
+        "input": "  a, b",
+        "expect": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "input": "a,\tb",
+        "expect": [
+          "a",
+          "\tb"
+        ]
+      },
+      {
+        "input": "a,   ,",
+        "expect": [
+          "a",
+          "",
+          ""
+        ]
+      },
+      {
+        "input": "\"  a\",b",
+        "expect": [
+          "  a",
+          "b"
+        ]
+      }
+    ],
+    "queries": [
+      "Python csv.reader skip spaces after delimiter but keep trailing spaces",
+      "Python CSV 读取跳过逗号后的空格保留尾部空格",
+      "Python csv skipinitialspace spaces after commas"
+    ]
+  },
+  "json-unicode": {
+    "intent": "json-string-with-literally-readable-unicode",
+    "tags": [
+      "Python",
+      "JSON",
+      "Unicode"
+    ],
+    "zh": {
+      "title": "Python json.dumps 怎么保留中文而且仍然正确转义引号",
+      "question": "把 Unicode 字符串序列化为一个 JSON 字符串，保留可读中文与表情，同时处理双引号和换行。",
+      "answer": "用 json.dumps(text, ensure_ascii=False)。返回的 str 含 JSON 外层双引号。内部双引号、反斜杠和控制字符仍按 JSON 规则转义。需要发送字节时再做 UTF-8 编码。"
+    },
+    "en": {
+      "title": "Python json.dumps keep Chinese characters readable in JSON string output",
+      "question": "Serialize one Unicode string as a JSON string. Keep Chinese characters and emoji readable while handling quotes and line breaks.",
+      "answer": "Use json.dumps(text, ensure_ascii=False). The returned str includes JSON quotation marks. Embedded quotes, backslashes and control characters are still escaped. Encode as UTF-8 separately when bytes are required."
+    },
+    "scope": "Python 3.12. A single Unicode scalar string, no lone surrogates. Output is JSON text including the surrounding quotation marks.",
+    "assumption": "Turning off ASCII escaping also turns off JSON quoting.",
+    "failure": "Concatenating quotes around raw text can produce invalid JSON.",
+    "source": "https://docs.python.org/3.12/library/json.html#json.dump",
+    "tests": [
+      {
+        "input": "上海\"站\"\n",
+        "expect": "\"上海\\\"站\\\"\\n\""
+      },
+      {
+        "input": "猫🐾",
+        "expect": "\"猫🐾\""
+      },
+      {
+        "input": "A\\B",
+        "expect": "\"A\\\\B\""
+      },
+      {
+        "input": "",
+        "expect": "\"\""
+      },
+      {
+        "input": "a\tb",
+        "expect": "\"a\\tb\""
+      }
+    ],
+    "queries": [
+      "Python json.dumps keep Chinese characters without ASCII escapes",
+      "Python json.dumps 中文不转义为 ASCII",
+      "Python JSON ensure_ascii False readable Unicode"
+    ]
+  },
+  "first-value": {
+    "intent": "sqlite-select-first-non-null-text-column",
+    "tags": [
+      "SQLite",
+      "COALESCE",
+      "NULL"
+    ],
+    "zh": {
+      "title": "SQLite 如何取第一个非 NULL 的文本值并保留空字符串",
+      "question": "三列文本按优先级回退。空字符串和空格都是有效值，三列全为 NULL 时仍要返回 NULL。",
+      "answer": "按优先级写 COALESCE(a,b,c)。它只跳过 NULL，空字符串会立即命中。不要先把空字符串转成 NULL。示例用占位符传入一行的三个值。"
+    },
+    "en": {
+      "title": "SQLite COALESCE first non-null value keeping empty strings",
+      "question": "Pick the first available text column in priority order. Empty and space-only strings count as present. Return null when all three columns are null.",
+      "answer": "Use COALESCE(a,b,c) in priority order. It skips only NULL, so an empty string wins over later values. Avoid converting empty strings to NULL. The example binds three values from one row."
+    },
+    "scope": "SQLite. Three text or null values in priority order. Return the first non-null value, or null.",
+    "assumption": "An empty string should trigger the next fallback.",
+    "failure": "A valid blank override gets replaced by a lower priority value.",
+    "source": "https://www.sqlite.org/lang_corefunc.html#coalesce",
+    "tests": [
+      {
+        "input": [
+          null,
+          "",
+          "later"
+        ],
+        "expect": ""
+      },
+      {
+        "input": [
+          null,
+          null,
+          "C"
+        ],
+        "expect": "C"
+      },
+      {
+        "input": [
+          "A",
+          "B",
+          "C"
+        ],
+        "expect": "A"
+      },
+      {
+        "input": [
+          null,
+          null,
+          null
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          " ",
+          "x",
+          null
+        ],
+        "expect": " "
+      }
+    ],
+    "queries": [
+      "SQLite COALESCE first non null value keep empty string",
+      "SQLite COALESCE 首个非空值保留空字符串",
+      "SQLite first non-null column COALESCE fallback"
+    ]
+  },
+  "exists-match": {
+    "intent": "sqlite-semijoin-customers-with-any-orders",
+    "tags": [
+      "SQLite",
+      "EXISTS",
+      "SQL"
+    ],
+    "zh": {
+      "title": "SQLite 用 EXISTS 查询有订单的客户怎样每人只返回一次",
+      "question": "客户编号唯一。订单表可能重复引用同一客户，也可能没有客户编号。按编号升序列出至少有一笔匹配订单的客户。",
+      "answer": "在客户表上用 WHERE EXISTS (SELECT 1 FROM orders AS o WHERE o.customer_id=c.id)。子查询只检查是否存在匹配行。按 c.id 排序。直接连接订单明细可能把同一个客户重复列出。"
+    },
+    "en": {
+      "title": "SQLite EXISTS return each customer with orders only once",
+      "question": "Customer IDs are unique. Orders may refer to the same customer multiple times or have a missing ID. Return IDs with at least one matching order in ascending order.",
+      "answer": "Filter customers with WHERE EXISTS (SELECT 1 FROM orders AS o WHERE o.customer_id=c.id). The correlated subquery only checks for a match. Order by c.id. A plain join to order details can repeat customers."
+    },
+    "scope": "SQLite. Input [unique customer IDs, customer IDs on orders]. Signed 32-bit integers, with null also allowed on orders. Return sorted matching customer IDs.",
+    "assumption": "A join returns one row per customer.",
+    "failure": "Several orders for one customer multiply the result rows.",
+    "source": "https://www.sqlite.org/lang_expr.html#the_exists_operator",
+    "tests": [
+      {
+        "input": [
+          [
+            3,
+            1,
+            2
+          ],
+          [
+            1,
+            3,
+            1,
+            null,
+            8
+          ]
+        ],
+        "expect": [
+          1,
+          3
+        ]
+      },
+      {
+        "input": [
+          [
+            4
+          ],
+          [
+            null
+          ]
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [],
+          [
+            1
+          ]
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            0
+          ],
+          []
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            0,
+            -1
+          ],
+          [
+            0,
+            -1
+          ]
+        ],
+        "expect": [
+          -1,
+          0
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite EXISTS return each customer once with matching orders",
+      "SQLite EXISTS 有订单的客户只返回一次",
+      "SQLite select customers with at least one order using EXISTS"
+    ]
+  },
+  "top-per-group": {
+    "intent": "sqlite-cap-rows-per-group-by-score-and-id",
+    "tags": [
+      "SQLite",
+      "SQL",
+      "ROW_NUMBER"
+    ],
+    "zh": {
+      "title": "SQLite 每组按分数取前 N 条，同分时怎样稳定限制行数",
+      "question": "各组分数降序，同分时编号小的优先，每组最多 N 行。结果按组名升序和组内名次输出编号。",
+      "answer": "用 ROW_NUMBER() OVER (PARTITION BY grp ORDER BY score DESC, id ASC) 编号，在外层筛选 rn <= N，并按 grp, rn 排序。唯一编号决定同分顺序。直接对整条查询加 LIMIT 只会限制总行数。"
+    },
+    "en": {
+      "title": "SQLite top N per group with ROW_NUMBER and a deterministic tie break",
+      "question": "Take at most N rows per group by descending score. Smaller IDs win ties. Return IDs ordered by ascending group name and then position within the group.",
+      "answer": "Compute ROW_NUMBER() OVER (PARTITION BY grp ORDER BY score DESC, id ASC). Filter rn <= N in the outer query and sort by grp, rn. A unique ID breaks ties. A single outer LIMIT would cap the entire result."
+    },
+    "scope": "SQLite with window functions. Input [rows, N]. Rows are [ASCII group name, unique integer ID, integer score]. Signed 32-bit integers, N from 0 to 100. Ties do not extend the limit.",
+    "assumption": "Ordering just by score determines which tied row survives.",
+    "failure": "The cutoff can select different tied rows without a unique tie break.",
+    "source": "https://www.sqlite.org/windowfunctions.html#built_in_window_functions",
+    "tests": [
+      {
+        "input": [
+          [
+            [
+              "b",
+              5,
+              9
+            ],
+            [
+              "a",
+              7,
+              4
+            ],
+            [
+              "a",
+              2,
+              4
+            ],
+            [
+              "a",
+              9,
+              8
+            ]
+          ],
+          2
+        ],
+        "expect": [
+          9,
+          2,
+          5
+        ]
+      },
+      {
+        "input": [
+          [
+            [
+              "x",
+              3,
+              -1
+            ],
+            [
+              "x",
+              1,
+              -1
+            ]
+          ],
+          1
+        ],
+        "expect": [
+          1
+        ]
+      },
+      {
+        "input": [
+          [
+            [
+              "a",
+              1,
+              8
+            ]
+          ],
+          0
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [],
+          2
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            [
+              "z",
+              1,
+              0
+            ],
+            [
+              "b",
+              4,
+              2
+            ]
+          ],
+          5
+        ],
+        "expect": [
+          4,
+          1
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite top N per group ROW_NUMBER break ties by id",
+      "SQLite 每组前 N 条 ROW_NUMBER 同分按编号排序",
+      "SQLite ROW_NUMBER limit top rows per category with ties broken"
+    ]
+  },
+  "strict-date": {
+    "intent": "canonical-extended-iso-calendar-date-validation",
+    "tags": [
+      "Python",
+      "datetime",
+      "ISO"
+    ],
+    "zh": {
+      "title": "Python 如何严格校验 YYYY-MM-DD 并拒绝紧凑日期",
+      "question": "只接受真实存在且完全符合四位年、两位月、两位日的公历日期，拒绝无横杠、非法日期和 ISO 周日期。",
+      "answer": "先用 date.fromisoformat(text) 检查日历合法性，捕获 ValueError。再要求解析结果的 isoformat() 与输入逐字符相等。Python 3.12 的解析器还接受紧凑日期和部分 ISO 周日期，单看是否解析成功会放宽格式。"
+    },
+    "en": {
+      "title": "Python validate an exact YYYY-MM-DD calendar date and reject compact ISO dates",
+      "question": "Accept only real calendar dates with four year digits, two month digits and two day digits separated by hyphens. Reject compact dates and ISO week dates.",
+      "answer": "Parse with date.fromisoformat(text), handling ValueError. Require the parsed date's isoformat() to equal the original text exactly. In Python 3.12 parsing alone also accepts compact dates and some ISO week dates."
+    },
+    "scope": "Python 3.12. Input is a string. Accept exactly YYYY-MM-DD using ASCII digits for valid Gregorian dates in years 0001 through 9999. No trimming.",
+    "assumption": "Every string accepted by date.fromisoformat is in the required format.",
+    "failure": "Compact forms and ISO week dates can pass a parse-only check.",
+    "source": "https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat",
+    "tests": [
+      {
+        "input": "20240229",
+        "expect": false
+      },
+      {
+        "input": "2024-02-29",
+        "expect": true
+      },
+      {
+        "input": "1900-02-29",
+        "expect": false
+      },
+      {
+        "input": "2024-W01-1",
+        "expect": false
+      },
+      {
+        "input": "0001-01-01",
+        "expect": true
+      },
+      {
+        "input": "2025-1-02",
+        "expect": false
+      }
+    ],
+    "queries": [
+      "Python validate exact YYYY-MM-DD date reject compact ISO format",
+      "Python 严格校验 YYYY-MM-DD 日期拒绝无横杠格式",
+      "Python strict ISO date YYYY-MM-DD reject invalid day"
+    ]
+  },
+  "url-bytes": {
+    "intent": "url-component-percent-decoding-to-octets",
+    "tags": [
+      "Python",
+      "urllib",
+      "URL"
+    ],
+    "zh": {
+      "title": "Python URL 百分号解码怎样拿到原始字节并保留加号",
+      "question": "一个 ASCII URL 组件里含不能解码成 UTF-8 的字节，必须还原原始字节，只解码一次，加号保持原样。",
+      "answer": "用 urllib.parse.unquote_to_bytes(component) 得到 bytes。示例转成整数列表以便和 JSON 比较。不要先用 unquote 按 UTF-8 解成文本，否则非法字节可能被替换。表单中把加号当空格的规则不适用。"
+    },
+    "en": {
+      "title": "Python percent decode a URL component to raw bytes preserving invalid UTF-8",
+      "question": "Recover the original bytes of an ASCII URL component in one pass, including non-UTF-8 bytes. Keep literal plus signs.",
+      "answer": "Use urllib.parse.unquote_to_bytes(component) to get bytes. The example returns a list of integers for JSON comparison. Decoding to text with unquote first can replace invalid UTF-8. Form decoding of plus signs does not apply."
+    },
+    "scope": "Python 3.12. One ASCII URL component with well-formed percent escapes. Return byte values from 0 to 255 after one pass. No form or text decoding.",
+    "assumption": "URL octets always form valid UTF-8 text.",
+    "failure": "A replacement character loses the original byte value.",
+    "source": "https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.unquote_to_bytes",
+    "tests": [
+      {
+        "input": "%FF+A",
+        "expect": [
+          255,
+          43,
+          65
+        ]
+      },
+      {
+        "input": "%252F",
+        "expect": [
+          37,
+          50,
+          70
+        ]
+      },
+      {
+        "input": "%00%2b",
+        "expect": [
+          0,
+          43
+        ]
+      },
+      {
+        "input": "",
+        "expect": []
+      },
+      {
+        "input": "%E4%B8%AD",
+        "expect": [
+          228,
+          184,
+          173
+        ]
+      }
+    ],
+    "queries": [
+      "Python percent decode URL to raw bytes without UTF-8 replacement",
+      "Python URL 百分号解码成原始字节",
+      "Python urllib unquote_to_bytes raw URL bytes"
+    ]
+  },
+  "choose-pairs": {
+    "intent": "unordered-pairs-from-distinct-input-positions",
+    "tags": [
+      "Python",
+      "itertools",
+      "combinations"
+    ],
+    "zh": {
+      "title": "Python 单个列表的所有无序对怎样按位置生成并保留重复值",
+      "question": "从一个整数列表中取两个不同位置，每个位置组合只输出一次。相同值可以来自不同位置，按原下标对的字典序输出。",
+      "answer": "使用 itertools.combinations(values, 2)，把每个结果转为列表。它按位置选择，等价于遍历 i < j。先对输入去重会丢掉有效组合。长度小于二时返回空列表。"
+    },
+    "en": {
+      "title": "Python itertools.combinations generate unordered pairs by position from one list",
+      "question": "Choose two distinct positions from an integer list once per pair. Equal values at different positions are allowed. Order pairs by their original index pairs.",
+      "answer": "Use itertools.combinations(values, 2) and convert each tuple to a list. It selects positions in i < j order. Removing duplicate input values first would discard pairs. Lists shorter than two yield no pairs."
+    },
+    "scope": "Python 3.12. One small list of integers. Return all index pairs i < j as value pairs in lexicographic index order. Output size is quadratic.",
+    "assumption": "Distinct positions always have distinct values.",
+    "failure": "Deduplicating the input drops valid equal-value pairs.",
+    "source": "https://docs.python.org/3.12/library/itertools.html#itertools.combinations",
+    "tests": [
+      {
+        "input": [
+          2,
+          2,
+          1
+        ],
+        "expect": [
+          [
+            2,
+            2
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            2,
+            1
+          ]
+        ]
+      },
+      {
+        "input": [
+          3,
+          1
+        ],
+        "expect": [
+          [
+            3,
+            1
+          ]
+        ]
+      },
+      {
+        "input": [
+          9
+        ],
+        "expect": []
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          0,
+          1,
+          2
+        ],
+        "expect": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      "Python itertools combinations all unordered pairs from one list",
+      "Python itertools.combinations 单个列表所有无序对",
+      "Python combinations of two elements from a list by position"
+    ]
+  },
+  "flatten-one": {
+    "intent": "concatenate-outer-list-of-lists-once",
+    "tags": [
+      "Python",
+      "itertools",
+      "list"
+    ],
+    "zh": {
+      "title": "Python 嵌套列表如何只展开一层并保留更深的列表",
+      "question": "合并多个批次的列表，按批次顺序保留每个元素。遇到空批次跳过，元素本身是列表时也原样保留。",
+      "answer": "用 list(chain.from_iterable(groups))，其中 chain 来自 itertools。只遍历外层和每个批次，不递归进入元素。每个批次必须是列表，直接把字符串当作批次会逐字符拆开。"
+    },
+    "en": {
+      "title": "Python flatten a list of lists by one level keeping deeper lists intact",
+      "question": "Combine batches in order. Skip empty batches while preserving every element, including elements that are themselves lists.",
+      "answer": "Use list(chain.from_iterable(groups)) with chain from itertools. It iterates the outer collection and each batch once. Do not recurse into the elements. Supply lists as batches because a bare string batch would split into characters."
+    },
+    "scope": "Python 3.12. A list of lists of JSON values. Concatenate exactly one level, preserving order and duplicates.",
+    "assumption": "Flattening should descend into every nested array.",
+    "failure": "Recursive expansion destroys arrays that are themselves data.",
+    "source": "https://docs.python.org/3.12/library/itertools.html#itertools.chain.from_iterable",
+    "tests": [
+      {
+        "input": [
+          [
+            1,
+            [
+              2,
+              3
+            ]
+          ],
+          [],
+          [
+            4
+          ]
+        ],
+        "expect": [
+          1,
+          [
+            2,
+            3
+          ],
+          4
+        ]
+      },
+      {
+        "input": [
+          [
+            "ab"
+          ],
+          [
+            "cd"
+          ]
+        ],
+        "expect": [
+          "ab",
+          "cd"
+        ]
+      },
+      {
+        "input": [
+          [],
+          []
+        ],
+        "expect": []
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            null
+          ],
+          [
+            false,
+            false
+          ]
+        ],
+        "expect": [
+          null,
+          false,
+          false
+        ]
+      }
+    ],
+    "queries": [
+      "Python flatten list of lists only one level",
+      "Python 嵌套列表只展开一层",
+      "Python itertools chain.from_iterable flatten one level"
+    ]
+  },
+  "bag-common": {
+    "intent": "sorted-intersection-respecting-integer-multiplicity",
+    "tags": [
+      "Python",
+      "Counter",
+      "multiset"
+    ],
+    "zh": {
+      "title": "Python 两个列表求交集怎样按最小出现次数保留重复项",
+      "question": "比较两份整数清单，对每个共有值输出在两边出现次数的较小者那么多次，结果按数值升序排列。",
+      "answer": "用 Counter(a) & Counter(b) 取得每个值的最小计数。调用 elements() 恢复重复元素，再用 sorted 排序。集合求交集会把每个共有值压成一次。"
+    },
+    "en": {
+      "title": "Python Counter intersection of two lists keeping the minimum duplicate counts",
+      "question": "Compare two integer lists. Output each common value as many times as its lower frequency in the two inputs. Sort the result numerically.",
+      "answer": "Use Counter(a) & Counter(b) for the minimum count of each value. Expand duplicates with elements() and sort with sorted. A set intersection would keep each common value only once."
+    },
+    "scope": "Python 3.12. Two small integer lists. Return a sorted list with the minimum count of each common value.",
+    "assumption": "Set intersection preserves repeated matches.",
+    "failure": "Multiple matched units collapse to one.",
+    "source": "https://docs.python.org/3.12/library/collections.html#collections.Counter",
+    "tests": [
+      {
+        "input": [
+          [
+            2,
+            2,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ]
+        ],
+        "expect": [
+          1,
+          2,
+          2
+        ]
+      },
+      {
+        "input": [
+          [
+            3,
+            3
+          ],
+          [
+            3
+          ]
+        ],
+        "expect": [
+          3
+        ]
+      },
+      {
+        "input": [
+          [],
+          [
+            2
+          ]
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            0,
+            -1,
+            -1
+          ],
+          [
+            -1,
+            0,
+            -1
+          ]
+        ],
+        "expect": [
+          -1,
+          -1,
+          0
+        ]
+      }
+    ],
+    "queries": [
+      "Python Counter intersection of two lists preserve duplicate counts",
+      "Python Counter 两个列表交集保留重复次数",
+      "Python multiset intersection with Counter minimum counts"
+    ]
+  }
+}

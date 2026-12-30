@@ -1027,3 +1027,79 @@ def intersect(groups):
         db.executemany("INSERT INTO b VALUES (?)", [(x,) for x in groups[1]])
         return [v for v, in db.execute(
             "SELECT v FROM a INTERSECT SELECT v FROM b ORDER BY v ASC")]
+
+
+def csv_space(line):
+    import csv
+    return next(csv.reader([line], skipinitialspace=True))
+
+
+def json_unicode(text):
+    import json
+    return json.dumps(text, ensure_ascii=False)
+
+
+def first_value(values):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        return db.execute("SELECT coalesce(?,?,?)", values).fetchone()[0]
+
+
+def exists_match(data):
+    import sqlite3
+    from contextlib import closing
+    customers, orders = data
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE customer (id INTEGER PRIMARY KEY)")
+        db.execute("CREATE TABLE orders (customer_id INTEGER)")
+        db.executemany("INSERT INTO customer VALUES (?)", [(v,) for v in customers])
+        db.executemany("INSERT INTO orders VALUES (?)", [(v,) for v in orders])
+        rows = db.execute("""SELECT c.id FROM customer AS c
+            WHERE EXISTS (SELECT 1 FROM orders AS o WHERE o.customer_id=c.id)
+            ORDER BY c.id""")
+        return [row[0] for row in rows]
+
+
+def top_per_group(data):
+    import sqlite3
+    from contextlib import closing
+    rows, n = data
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE results (grp TEXT, id INTEGER PRIMARY KEY, score INTEGER)")
+        db.executemany("INSERT INTO results VALUES (?,?,?)", rows)
+        ranked = db.execute("""WITH ranked AS (
+            SELECT grp, id, ROW_NUMBER() OVER (
+                PARTITION BY grp ORDER BY score DESC, id ASC
+            ) AS rn FROM results
+        ) SELECT id FROM ranked WHERE rn <= ? ORDER BY grp, rn""", (n,))
+        return [row[0] for row in ranked]
+
+
+def strict_date(text):
+    from datetime import date
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
+
+
+def url_bytes(component):
+    from urllib.parse import unquote_to_bytes
+    return list(unquote_to_bytes(component))
+
+
+def choose_pairs(values):
+    from itertools import combinations
+    return [list(pair) for pair in combinations(values, 2)]
+
+
+def flatten_one(groups):
+    from itertools import chain
+    return list(chain.from_iterable(groups))
+
+
+def bag_common(data):
+    from collections import Counter
+    a, b = data
+    return sorted((Counter(a) & Counter(b)).elements())

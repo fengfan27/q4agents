@@ -258,6 +258,10 @@ def test_qualified_tasks_do_not_fall_back_to_unrelated_operations(remote):
         ("Python JSON allow duplicate keys keep all values",None),
         ("Python zero based day of year from date",None),
         ("Python compute page count from items per page and total items","page-ceil"),
+        ("SQLite EXISTS return every order row per customer",None),
+        ("Python percent decode URL to raw bytes plus as space",None),
+        ("Python Counter intersection preserve input order with counts",None),
+        ("SQLite ROW_NUMBER limit top rows per category with ties broken","top-per-group"),
     ):
         args={"query":query,"lang":"en"}
         assert regressions.matches(query)==([key] if key else [])
@@ -347,5 +351,22 @@ def test_table_tasks_by_symptom(key,query):
     ("intersect","SQLite INTERSECT ALL common values keep duplicates"),
 ])
 def test_import_and_report_scope(key,other):
+    assert key in regressions.incompatible_cases(other)
+    assert regressions.matches(other)==[]
+
+
+@pytest.mark.parametrize("key,other", [
+    ("csv-space","Python csv.reader trim trailing spaces after delimiter with skipinitialspace"),
+    ("json-unicode","Python json.dumps force ASCII only ensure_ascii True"),
+    ("first-value","SQLite COALESCE skip empty strings for first non-null"),
+    ("exists-match","SQLite EXISTS return every order row per customer"),
+    ("top-per-group","SQLite ROW_NUMBER top N per group include all ties"),
+    ("strict-date","Python strict YYYY-MM-DD date but accept compact format"),
+    ("url-bytes","Python percent decode URL to raw bytes plus as space"),
+    ("choose-pairs","Python combinations unordered pairs with replacement"),
+    ("flatten-one","Python flatten lists recursively all levels"),
+    ("bag-common","Python Counter intersection preserve input order with counts"),
+])
+def test_task_scope_dec30(key,other):
     assert key in regressions.incompatible_cases(other)
     assert regressions.matches(other)==[]

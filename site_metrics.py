@@ -109,6 +109,11 @@ def referral(request):
     tag = request.query_params.get("utm_source","").strip().lower()
     if tag:
         return next((name for name,keys in SOURCES.items() if tag in keys),"other_campaign")
+    return referrer_source(request)
+
+
+def referrer_source(request):
+    """The current header only, independent of UTM tags and the visit cookie."""
     try:
         host = (urlsplit(request.headers.get("referer","")).hostname or "").lower().rstrip(".")
     except ValueError:
@@ -325,8 +330,16 @@ def record(request, response):
         # Keep general tool failures out of the task-only error numerator.
         signal = ("mcp_failure",tool,getattr(state,"forum_failure","unclassified"),0)
     if signal:
-        statements.append(("INSERT INTO task_daily VALUES(?,?,?,?,?,?,?,1) ON CONFLICT DO UPDATE SET requests=requests+1",
-                           (day,kind,source,*signal)))
+        count_task = "INSERT INTO task_daily VALUES(?,?,?,?,?,?,?,1) ON CONFLICT DO UPDATE SET requests=requests+1"
+        statements.append((count_task,(day,kind,source,*signal)))
+        # Subsets only. No additional visit, detail, test, actor ID or raw URL.
+        if ok and kind not in ("crawler","probe"):
+            if signal[0]=="task_qa_page":
+                referrer = referrer_source(request)
+                if referrer in ("Google","Bing","Baidu","DuckDuckGo","Brave"):
+                    statements.append((count_task,(day,kind,referrer,"task_search_referrer",signal[1],"read",0)))
+            if getattr(state,"task_link_read",False) and signal[2] in ("matched","read"):
+                statements.append((count_task,(day,kind,source,"task_link_read",tool,"read",0)))
     # Retain key API and tool requests in the existing analytics write.
     # No visit ID connects anonymous traffic to the account. Route templates
     # are server constants, so dynamic paths and query values stay private.

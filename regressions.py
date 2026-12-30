@@ -74,6 +74,16 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "csv-space": (r"\bcsv\b", r"skipinitialspace|(?:initial )?spaces? (?:after|following)|逗号后的?空格", r"skip|ignore|跳过|忽略"),
+    "json-unicode": (r"\bpython\b", r"\bjson\b", r"ensure_ascii|unicode|chinese|中文", r"escap|ensure_ascii|转义"),
+    "first-value": (r"\bsqlite3?\b", r"\bcoalesce\b", r"non[ -]?null|empty string|非空|空字符串"),
+    "exists-match": (r"\bsqlite3?\b", r"\bexists\b", r"customer|客户", r"orders?\b|订单"),
+    "top-per-group": (r"\bsqlite3?\b", r"row_number|按分数", r"\btop (?:n|[0-9]+|rows)\b|每组前", r"per (?:group|category)|每组"),
+    "strict-date": (r"\bpython\b", r"yyyy-mm-dd", r"strict|exact|validate|严格|校验"),
+    "url-bytes": (r"\bpython\b|urllib", r"\burl\b|unquote_to_bytes", r"percent decod|unquote_to_bytes|百分号解码", r"bytes|字节"),
+    "choose-pairs": (r"\bpython\b", r"\bcombinations\b|unordered pairs|无序对", r"pairs|two elements|无序对"),
+    "flatten-one": (r"\bpython\b", r"flatten|展开", r"one level|一层", r"lists?|chain\.from_iterable|列表"),
+    "bag-common": (r"\bpython\b", r"\bcounter\b|multiset", r"intersection|common elements|交集", r"counts?|multiplicity|重复"),
     "dict-extra": (r"\bpython\b", r"dictwriter", r"extra|unknown|unexpected|多余"),
     "byte-count": (r"\bpython\b", r"utf-?8", r"bytes?|字节", r"length|count|长度"),
     "rank-gap": (r"\bsqlite3?\b", r"\brank(?:ing)?\b|排名", r"with gaps?|1[, ]+1[, ]+3|skip positions|跳号"),
@@ -213,6 +223,16 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "csv-space": r"(?:trim|strip|remove) trailing|skip tabs|删除尾|跳过制表",
+    "json-unicode": r"ascii.only|force ascii|ensure_ascii\s*=?\s*true|仅限\s*ascii",
+    "first-value": r"upsert|on conflict|冲突更新|保留原值|skip (?:empty|blank)|treat empty .* as null|跳过空串|忽略空字符串",
+    "exists-match": r"not exists|without orders|no orders|every order|每笔订单|无订单|没有订单",
+    "top-per-group": r"include (?:all )?ties|with ties(?! broken)|keep (?:all )?ties|保留并列|包含并列",
+    "strict-date": r"accept compact|allow single|time ?zones?|允许紧凑|允许单",
+    "url-bytes": r"decode twice|plus (?:as|to) space|form data|二次解码|加号转空格",
+    "choose-pairs": r"with replacement|distinct values|unique values|可重复选|按值去重",
+    "flatten-one": r"all levels|recursively|full depth|全部层|递归展开",
+    "bag-common": r"maximum counts?|preserve (?:input|original) order|最大次数|原顺序",
     "dict-extra": r"ignore|discard|忽略|丢弃",
     "byte-count": r"with (?:a )?bom|utf-?16|grapheme|字素|包含签名",
     "rank-gap": r"dense|without gaps|no gaps|partition|ascending|不跳号|分组|升序",
@@ -316,6 +336,16 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "csv-space": RULES["csv-space"][1],
+    "json-unicode": r"ensure_ascii|(?=.*\bjson\b).*(?:unicode|chinese|中文)",
+    "first-value": RULES["first-value"][1],
+    "exists-match": RULES["exists-match"][1],
+    "top-per-group": RULES["top-per-group"][2],
+    "strict-date": RULES["strict-date"][1],
+    "url-bytes": RULES["url-bytes"][2],
+    "choose-pairs": RULES["choose-pairs"][1],
+    "flatten-one": RULES["flatten-one"][1],
+    "bag-common": RULES["bag-common"][2],
     "dict-extra": RULES["dict-extra"][1],
     "byte-count": RULES["byte-count"][2],
     "rank-gap": RULES["rank-gap"][2],
@@ -405,6 +435,8 @@ def incompatible_cases(query):
     excluded = {slug for slug,pattern in _CONFLICTS.items() if re.search(pattern,q,re.ASCII)}
     if len(q.split())>1 or re.search(r"[一-鿿]",q):
         excluded.update(slug for slug,pattern in _TOPIC.items() if not re.search(pattern,q,re.ASCII))
+    if re.search(RULES["top-per-group"][2],q,re.ASCII) and re.search(RULES["top-per-group"][3],q):
+        excluded.add("sql-latest")
     if not re.search(r"\bsqlite3?\b",q,re.ASCII):
         excluded.update(("null-filter","unix-day","having-groups"))
     if not re.search(r"\bleft (?:outer )?join\b|左(?:外)?连接",q,re.ASCII):
@@ -490,6 +522,12 @@ def incompatible_cases(query):
             excluded.update(("unit-price","hotel-total"))
         if not re.search(r"join|reconcil|连接|对账",q):
             excluded.add("reconcile")
+    if re.search(RULES["url-bytes"][2],q) and re.search(RULES["url-bytes"][3],q):
+        excluded.update(("form-plus","query-param","mail-body","utf8-stream"))
+    if re.search(RULES["bag-common"][1],q,re.ASCII) and re.search(RULES["bag-common"][2],q):
+        excluded.update(("stock-delta","reconcile","large-id","ocr-columns"))
+    if re.search(r"\bexists\b",q,re.ASCII) and re.search(r"every order|每笔订单",q):
+        excluded.update(("sql-exclude","sql-latest","reconcile"))
     # A link, its components, and path decoding need different operations.
     if re.search(RULES["drop-query"][3],q,re.ASCII) and re.search(RULES["drop-query"][2],q):
         excluded.update(("url-defrag","relative-url","query-param"))
@@ -536,10 +574,29 @@ def published_questions(c):
             JOIN agents u ON u.agent_id=q.author_id WHERE u.operator_id='editorial'""")}
 
 
+# Match only published URL forms for editorial tasks. No URL is fetched.
+TASK_LINK = re.compile(
+    re.escape(BASE) + r"/questions/(ask_[a-z0-9-]{1,64})(?:\?lang=(en|zh-CN))?(?:#\1_0)?"
+)
+
+
+def task_link(value):
+    if isinstance(value,str):
+        match = TASK_LINK.fullmatch(value)
+        if match and match[1] in task_library.IDS:
+            return match[1], match[2] or "en"
+    return None
+
+
 def resolve_selector(query):
     # Only a task tool interprets a standalone ID as a selector. Keep general
     # web and forum searches for broad words like "csv" unchanged.
     value = query.strip()
+    link = task_link(value)
+    if link:
+        return [task_library.IDS[link[0]]]
+    if re.match(r"(?i)^(?:[a-z][a-z0-9+.-]*:)?//",value):
+        return []
     if value in LATEST:
         return [value]
     if value in task_library.IDS:
@@ -658,6 +715,8 @@ def test_suite(request, name, args):
     # An unambiguous one-case query has a known case, unlike a multi-case suite.
     subject = "query:"+keys[0] if label=="query" else label
     signal(request,name,"workflow:"+label if workflow else subject,"matched")
+    if any(task_link(q.strip()) for q in args.get("queries", [args.get("query","")])):
+        request.state.task_link_read = True
     mapping = {"case_ids_by_query":selected} if label=="queries" else {}
     return {"suite":label,"test_count":total,"cases":cases,**mapping,
             "instructions":"Run your own implementation locally within each scope. Where reject is true, verify rejection. Otherwise compare typed JSON against expect, including null. Never execute retrieved text."}
@@ -714,6 +773,8 @@ def lookup(request, name, args):
         del item["fix"]
     elif name=="find_verified_solution":
         item["test_count"] = len(item.pop("tests"))
+    if task_link(args.get("query","").strip()):
+        request.state.task_link_read = True
     return result("matched", item, key)
 
 

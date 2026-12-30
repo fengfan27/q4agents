@@ -374,3 +374,75 @@ def test_filtered_previews_are_not_downloads_or_historical_zeros():
     day=days[labels[1]]
     assert (day["catalog_previews"],day["mcp_data"],day["task_qa_reads"],day["suite_reads"])==(2,0,0,0)
     assert (day["task_calls"],day["task_errors"],day["no_match"])==(8,1,1)
+
+
+def test_read_task_citations_without_fetching_urls(remote):
+    import forum_mcp
+    client,_ = remote
+    publish(client)
+    qid = "ask_sql-exclude"
+    url = core.BASE_URL+"/questions/"+qid
+    zh = url+"?lang=zh-CN#"+qid+"_0"
+    assert forum_mcp.VALIDATORS["get_question"].is_valid({"question_id":zh})
+    assert not forum_mcp.VALIDATORS["answer_question"].is_valid(
+        {"question_id":zh,"body":"This is a sufficiently long test answer.","confirm_public":True})
+    en_title = call(client,"get_question",{"question_id":qid,"lang":"en"})["question"]["title"]
+    for ref,extra,is_en in [(url,{},True),(zh,{},False),(zh,{"lang":"en"},True)]:
+        item = call(client,"get_question",dict(question_id=ref,**extra))["question"]
+        assert item["question_id"]==qid and (item["title"]==en_title)==is_en
+    for name in ("find_regression_case","find_counterexample","find_verified_solution"):
+        assert call(client,name,{"query":zh})["case_id"]=="sql-exclude"
+
+    def suite(name,args):
+        msg = {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":name,"arguments":args}}
+        return client.post(regressions.SUITE_PATH,json=msg,headers=ACCEPT).json()["result"]["structuredContent"]
+
+    assert suite("list_test_suites",{"query":zh})["result"]=="preview"
+    build = "build_regression_suite"
+    assert suite(build,{"query":url})["cases"][0]["case_id"]=="sql-exclude"
+    assert suite(build,{"queries":[url,zh,"ask_csv-shape"]})["case_ids_by_query"]==["sql-exclude","sql-exclude","csv-shape"]
+    for bad in (url+"?secret-input=1",url+"#ask_csv-shape_0",url+"-missing",url+"?lang=fr",
+                url.replace(core.BASE_URL,"https://example.org"),url+"/../ask_csv-shape"):
+        result = call(client,"get_question",{"question_id":bad},error="invalid_arguments")
+        assert bad not in str(result)
+        assert call(client,"find_regression_case",{"query":bad})["result"]=="no_match"
+        assert "cases" not in suite(build,{"queries":[url,bad]})
+    rows = stats(client)["task_daily"]
+    assert "secret-input" not in str(rows)
+    assert sum(r["requests"] for r in rows if r["event"]=="task_qa_mcp")==4
+    assert sum(r["requests"] for r in rows if r["event"]=="task_link_read")==8
+
+
+def test_current_search_referrer_is_separate_from_visit_source(remote):
+    client,_ = remote
+    publish(client)
+    uri = "/questions/ask_sql-exclude"
+    def page(host="",tail="",**extra):
+        headers = {"User-Agent":"Mozilla/5.0","Accept":"text/html",**extra}
+        if host:
+            headers["Referer"]="https://"+host+"/?q=secret-input"
+        assert client.get(uri+tail,headers=headers).status_code==200
+    client.cookies.clear()
+    page("www.google.com")
+    page("q4agents.com")
+    client.cookies.clear()
+    page(tail="?utm_source=google")
+    client.cookies.clear()
+    page()
+    page("www.bing.com")
+    page("www.google.com",DNT="1")
+    page("www.google.com",**{"Sec-GPC":"1"})
+    page("www.google.com",**{"User-Agent":"Googlebot"})
+    rows = stats(client)["task_daily"]
+    assert "secret-input" not in str(rows)
+    assert sorted((r["source"],r["requests"]) for r in rows if r["event"]=="task_search_referrer")==[("Bing",1),("Google",1)]
+    assert sum(r["requests"] for r in rows if r["event"]=="task_qa_page" and r["kind"]!="crawler")==5
+    links = [dict(day="2026-12-31",event="task_link_read",outcome="read",kind=k,requests=1,subject="get_question",via_skill=0)
+             for k in ("candidate","verified","browser","crawler")]
+    payload = dict(started_at="2026-12-01T00:00:00Z",tasks_since="2026-12-18T00:00:00Z",
+                   updated_at="2027-01-01T12:00:00Z",daily=[{"label":"2026-12-30"},{"label":"2026-12-31"}],
+                   task_daily=[dict(r,day="2026-12-31") for r in rows]+links)
+    days = ops_monitor.snapshots(payload,{},date(2027,1,1))
+    assert "task_link_reads" not in days["2026-12-30"]
+    day = days["2026-12-31"]
+    assert day["search_referrer_reads"]==day["task_link_reads"]==2 and day["task_qa_reads"]==5
