@@ -74,6 +74,16 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
+    "csv-line-num": (r"\bcsv\b", r"line_num|physical line|end line numbers?|物理行号", r"record|rows?|记录"),
+    "quoted-tsv": (r"\btsv\b|tab.separated", r"quot|引号", r"\bpython\b|csv\.reader"),
+    "compact-json": (r"\bpython\b", r"\bjson\b", r"compact|紧凑|separators", r"spaces?|separators|空格"),
+    "missing-key": (r"\bpython\b", r"\bdict\b|字典", r"missing keys?|缺键|键不存在", r"\bnone\b|null"),
+    "sql-except": (r"\bsqlite3?\b", r"\bexcept\b", r"null|distinct|duplicates?|差集"),
+    "before-dash": (r"\bsqlite3?\b", r"first (?:dash|hyphen)|第一个横杠", r"before|prefix|前内容|之前"),
+    "next-row": (r"\bsqlite3?\b", r"\blead\b", r"next|following|下一行", r"group|partition|分组"),
+    "adjacent-pairs": (r"\bpython\b", r"\bpairwise\b", r"adjacent|consecutive|overlapping|相邻"),
+    "nonempty-all": (r"\bpython\b", r"\ball\b", r"empty|空列表", r"true|fail|真|reject"),
+    "all-suffixes": (r"\bpathlib\b|pureposixpath", r"suffixes|全部后缀|all extensions", r"multiple|all |tar\.gz|全部"),
     "csv-space": (r"\bcsv\b", r"skipinitialspace|(?:initial )?spaces? (?:after|following)|逗号后的?空格", r"skip|ignore|跳过|忽略"),
     "json-unicode": (r"\bpython\b", r"\bjson\b", r"ensure_ascii|unicode|chinese|中文", r"escap|ensure_ascii|转义"),
     "first-value": (r"\bsqlite3?\b", r"\bcoalesce\b", r"non[ -]?null|empty string|非空|空字符串"),
@@ -223,6 +233,16 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "csv-line-num": r"start line|starting line|byte offset|起始行|字节偏移",
+    "quoted-tsv": r"backslash|ignore quotes|disable quoting|反斜杠|忽略引号",
+    "compact-json": r"pretty.print|canonical|sort keys|排序|规范化",
+    "missing-key": r"replace none|none as missing|nested key|嵌套|也替换",
+    "sql-except": r"except all|keep duplicates|multiset|保留重复",
+    "before-dash": r"after (?:the )?first|last dash|return null|返回空值|横杠后",
+    "next-row": r"skip null|ignore null|second next|跳过空值|下两行",
+    "adjacent-pairs": r"disjoint|non.overlapping|wrap ?around|circular|不重叠|首尾相连",
+    "nonempty-all": r"generator|async|生成器|允许为空",
+    "all-suffixes": r"hidden file|dotfile|leading dot|trailing dot|隐藏文件|尾点",
     "csv-space": r"(?:trim|strip|remove) trailing|skip tabs|删除尾|跳过制表",
     "json-unicode": r"ascii.only|force ascii|ensure_ascii\s*=?\s*true|仅限\s*ascii",
     "first-value": r"upsert|on conflict|冲突更新|保留原值|skip (?:empty|blank)|treat empty .* as null|跳过空串|忽略空字符串",
@@ -336,6 +356,16 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "csv-line-num": RULES["csv-line-num"][1],
+    "quoted-tsv": RULES["quoted-tsv"][0],
+    "compact-json": RULES["compact-json"][2],
+    "missing-key": RULES["missing-key"][2],
+    "sql-except": RULES["sql-except"][1],
+    "before-dash": RULES["before-dash"][1],
+    "next-row": RULES["next-row"][1],
+    "adjacent-pairs": RULES["adjacent-pairs"][1],
+    "nonempty-all": r"(?=.*\ball\b).*(?:empty (?:list|iterable)|空列表)",
+    "all-suffixes": RULES["all-suffixes"][1],
     "csv-space": RULES["csv-space"][1],
     "json-unicode": r"ensure_ascii|(?=.*\bjson\b).*(?:unicode|chinese|中文)",
     "first-value": RULES["first-value"][1],
@@ -481,6 +511,20 @@ def incompatible_cases(query):
         excluded.update(("drop-query","query-param","relative-url","url-defrag"))
     if re.search(r"\blag\b",q,re.ASCII) and re.search(r"percent|百分比",q):
         excluded.update(("lag-delta","sql-latest"))
+    if re.search(_TOPIC["csv-line-num"],q,re.ASCII) or re.search(_TOPIC["quoted-tsv"],q,re.ASCII):
+        excluded.update(("csv","csv-shape","excel-id","write-csv","byte-count"))
+    if re.search(_TOPIC["sql-except"],q,re.ASCII) and re.search(r"\bsqlite3?\b",q,re.ASCII):
+        excluded.update(("count-unique","intersect","sql-exclude","sql-count"))
+    if re.search(_TOPIC["next-row"],q,re.ASCII) and re.search(r"\bsqlite3?\b",q,re.ASCII):
+        excluded.update(("sql-latest","lag-delta","lag-percent"))
+    if re.search(_TOPIC["quoted-tsv"],q,re.ASCII):
+        excluded.add("json-output")
+    if re.search(RULES["missing-key"][1],q,re.ASCII) and re.search(_TOPIC["missing-key"],q):
+        excluded.update(("json-pointer","utc-offset","merge-patch"))
+    if re.search(_TOPIC["adjacent-pairs"],q,re.ASCII):
+        excluded.add("group-runs")
+    if re.search(RULES["nonempty-all"][1],q,re.ASCII) and re.search(RULES["nonempty-all"][2],q):
+        excluded.add("xml-namespace")
     # Sharing a format does not make inverse operations interchangeable.
     if "dictwriter" in q:
         excluded.update(("csv","csv-shape","write-csv","excel-id","json-lines"))

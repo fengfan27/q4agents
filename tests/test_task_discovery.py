@@ -446,3 +446,30 @@ def test_current_search_referrer_is_separate_from_visit_source(remote):
     assert "task_link_reads" not in days["2026-12-30"]
     day = days["2026-12-31"]
     assert day["search_referrer_reads"]==day["task_link_reads"]==2 and day["task_qa_reads"]==5
+
+
+def test_search_handoff_and_editorial_answer_ids(remote):
+    client,_ = remote
+    publish(client)
+    for lang,query in (("zh-CN","CSV 表头重复"),("en","CSV duplicate headers")):
+        hit = call(client,"search",{"query":query,"lang":lang,"limit":1})["items"][0]
+        read = hit["read_call"]
+        assert read=={"name":"get_question","arguments":{"question_id":"ask_csv-shape","lang":lang}}
+        original = call(client,read["name"],read["arguments"])
+        assert original["question"]["title"]==hit["title"]
+        assert original["answers"][0]["citation_url"]==hit["citation_url"]
+        assert call(client,"get_question",{"question_id":hit["answer_id"],"lang":lang})==original
+        assert call(client,"get_question",{"question_id":hit["answer_id"],"offset":5})["answers"]==[]
+    for bad in ("ask_csv-shape_1","ask_csv-shape_0_0","ask_private-text_0","ask_missing_0"):
+        reply = call(client,"get_question",{"question_id":bad},error="question_not_found")
+        assert "read_call" in reply["message"] and bad not in str(reply)
+    rows = stats(client)["task_daily"]
+    assert "private-text" not in str(rows)
+    assert sum(r["requests"] for r in rows if r["event"]=="task_qa_mcp")==4
+    assert sum(r["requests"] for r in rows if r["event"]=="mcp_failure" and r["outcome"]=="question-not-found")==4
+    assert not any(r["event"]=="task_link_read" for r in rows)
+    day = "2026-12-31"
+    data = dict(started_at="2026-12-01",tasks_since="2026-12-18",updated_at="2027-01-01",
+                daily=[{"label":day}],task_daily=[dict(r,day=day) for r in rows])
+    snapshot = ops_monitor.snapshots(data,{},date(2027,1,1))[day]
+    assert snapshot["task_mcp_details"]==snapshot["task_qa_agent_reads"]==4

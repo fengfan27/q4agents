@@ -1103,3 +1103,69 @@ def bag_common(data):
     from collections import Counter
     a, b = data
     return sorted((Counter(a) & Counter(b)).elements())
+
+
+def csv_line_num(text):
+    import csv
+    from io import StringIO
+    reader = csv.reader(StringIO(text, newline=""))
+    return [reader.line_num for row in reader]
+
+
+def quoted_tsv(line):
+    import csv
+    return next(csv.reader([line], delimiter="\t"))
+
+
+def compact_json(values):
+    import json
+    return json.dumps(values, ensure_ascii=False, separators=(",", ":"))
+
+
+def missing_key(data):
+    obj, key, default = data
+    return obj.get(key, default)
+
+
+def sql_except(data):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE lhs(v INTEGER)")
+        db.execute("CREATE TABLE rhs(v INTEGER)")
+        db.executemany("INSERT INTO lhs VALUES (?)", [(v,) for v in data[0]])
+        db.executemany("INSERT INTO rhs VALUES (?)", [(v,) for v in data[1]])
+        return [r[0] for r in db.execute(
+            "SELECT v FROM lhs EXCEPT SELECT v FROM rhs ORDER BY v")]
+
+
+def before_dash(text):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        return db.execute("SELECT substr(?1, 1, instr(?1 || '-', '-') - 1)", (text,)).fetchone()[0]
+
+
+def next_row(rows):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE events (grp TEXT, t INTEGER, id INTEGER PRIMARY KEY)")
+        db.executemany("INSERT INTO events VALUES (?,?,?)", rows)
+        result = db.execute("""SELECT id, LEAD(id) OVER (PARTITION BY grp ORDER BY t, id)
+                               FROM events ORDER BY grp, t, id""")
+        return [list(r) for r in result]
+
+
+def adjacent_pairs(values):
+    from itertools import pairwise
+    return [list(pair) for pair in pairwise(values)]
+
+
+def nonempty_all(flags):
+    return bool(flags) and all(flags)
+
+
+def all_suffixes(name):
+    from pathlib import PurePosixPath
+    return PurePosixPath(name).suffixes

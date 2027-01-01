@@ -370,3 +370,20 @@ def test_import_and_report_scope(key,other):
 def test_task_scope_dec30(key,other):
     assert key in regressions.incompatible_cases(other)
     assert regressions.matches(other)==[]
+
+
+@pytest.mark.parametrize("key,other", [
+    ("csv-line-num","Python CSV reader line_num report start line of record"),
+    ("quoted-tsv","Python parse TSV quotes escaped with backslash"),
+    ("compact-json","Python json.dumps compact separators sort keys"),
+    ("missing-key","Python dict missing key replace None too"),
+    ("sql-except","SQLite EXCEPT ALL keep duplicates with NULL"),
+    ("before-dash","SQLite prefix before first dash return NULL if missing"),
+    ("next-row","SQLite LEAD next row per group ignore nulls"),
+    ("adjacent-pairs","Python itertools.pairwise circular adjacent pairs"),
+    ("nonempty-all","Python all returns True on empty generator"),
+    ("all-suffixes","Python pathlib all suffixes of hidden files"),
+])
+def test_january_task_boundaries(key,other):
+    assert key in regressions.incompatible_cases(other)
+    assert regressions.matches(other)==[]

@@ -1,0 +1,762 @@
+{
+  "csv-line-num": {
+    "intent": "audit-physical-end-line-per-csv-record",
+    "tags": [
+      "Python",
+      "CSV",
+      "line_num"
+    ],
+    "zh": {
+      "title": "Python CSV 如何用 line_num 定位每条记录结束的物理行号",
+      "question": "导入审计要为每个读出的记录标记它在原文件中结束的行号。从 1 开始计数，包含表头、空行和有引号包围的跨行字段。",
+      "answer": "用 csv.reader 按记录遍历，每次取得记录后立即读取 reader.line_num。它累计从输入读取的行数。给它逐物理行迭代的文本流，打开文件时用 newline=''。空行也会产生记录。enumerate(reader, 1) 数的是记录，遇到跨行字段就会与源行号错开。"
+    },
+    "en": {
+      "title": "Python csv.reader line_num gives the physical end line of each record",
+      "question": "For an import audit, return the one-based source line on which each parsed record ends. Include the header, blank lines and quoted multiline fields.",
+      "answer": "Iterate with csv.reader and capture reader.line_num after each record. It counts lines consumed from the input iterator. Supply a text stream that yields physical lines and open files with newline=''. A blank line also yields a record. Counting records with enumerate diverges from line numbers after a multiline field."
+    },
+    "scope": "Python 3.12 csv.reader on a decoded, valid comma-separated stream with LF or CRLF lines and standard double quotes. Count every returned row, including empty rows. Report end lines only.",
+    "assumption": "The record index equals the physical end line.",
+    "failure": "A quoted newline shifts the reported line for the record and all later records.",
+    "source": "https://docs.python.org/3.12/library/csv.html#csv.csvreader.line_num",
+    "tests": [
+      {
+        "input": "id,x\n1,\"a\nb\"\n2,c\n",
+        "expect": [
+          1,
+          3,
+          4
+        ]
+      },
+      {
+        "input": "a,b\r\n\r\nc,d",
+        "expect": [
+          1,
+          2,
+          3
+        ]
+      },
+      {
+        "input": "",
+        "expect": []
+      },
+      {
+        "input": "one",
+        "expect": [
+          1
+        ]
+      },
+      {
+        "input": "\"a\"\"b\r\nc\"\r\n",
+        "expect": [
+          2
+        ]
+      }
+    ],
+    "queries": [
+      "Python csv.reader line_num physical end line of each record",
+      "Python CSV 用 line_num 获取每条记录结束的物理行号",
+      "Python CSV reader report last physical line number of record"
+    ]
+  },
+  "quoted-tsv": {
+    "intent": "parse-tab-separated-quoted-record",
+    "tags": [
+      "Python",
+      "TSV",
+      "csv.reader"
+    ],
+    "zh": {
+      "title": "Python 怎样读取 TSV 并保留引号里的制表符",
+      "question": "单行数据使用制表符分列，双引号内也可能出现制表符或成对双引号，末尾空字段也要保留。",
+      "answer": "对这种带 CSV 引号规则的 TSV，用 csv.reader 并将 delimiter 设为一个制表符。保留默认双引号处理。直接按制表符切分会破坏引号内的数据，先 strip 还可能移除末列。"
+    },
+    "en": {
+      "title": "Python read TSV with quoted tabs inside fields",
+      "question": "Parse one tab-separated row with embedded tabs, doubled quotes and trailing empty fields under CSV quoting rules.",
+      "answer": "Use csv.reader with a tab character as delimiter. Leave the default double-quote handling enabled. Splitting on every tab breaks quoted content. Stripping the row first can remove trailing fields."
+    },
+    "scope": "Python 3.12. A nonempty decoded TSV record, tab delimiter, CSV double quoting and doubled literal quotes. No CR or LF. No backslash escaping.",
+    "assumption": "Every tab separates fields.",
+    "failure": "A quoted tab gets split into two columns.",
+    "source": "https://docs.python.org/3.12/library/csv.html#csv.reader",
+    "tests": [
+      {
+        "input": "a\t\"b\tc\"\td",
+        "expect": [
+          "a",
+          "b\tc",
+          "d"
+        ]
+      },
+      {
+        "input": "a\t\t",
+        "expect": [
+          "a",
+          "",
+          ""
+        ]
+      },
+      {
+        "input": "\"a\"\"b\"\tc",
+        "expect": [
+          "a\"b",
+          "c"
+        ]
+      },
+      {
+        "input": "x,y\tz",
+        "expect": [
+          "x,y",
+          "z"
+        ]
+      },
+      {
+        "input": "\"\"\t\"\"",
+        "expect": [
+          "",
+          ""
+        ]
+      }
+    ],
+    "queries": [
+      "Python read TSV with quoted tabs using csv.reader",
+      "Python 用 csv.reader 读取带引号内制表符的 TSV",
+      "Python parse quoted TSV fields containing tabs"
+    ]
+  },
+  "compact-json": {
+    "intent": "compact-json-separators-preserve-inner-spaces",
+    "tags": [
+      "Python",
+      "JSON",
+      "separators"
+    ],
+    "zh": {
+      "title": "Python json.dumps 紧凑输出怎样保留字符串内的空格",
+      "question": "将一个按插入顺序构造的对象输出为一行 JSON。键值之间和逗号后不加空格，字符串内部的空格和中文保留。",
+      "answer": "给 json.dumps 指定 separators=(',', ':') 和 ensure_ascii=False，保持默认不缩进。前者分别设置元素分隔符与键值分隔符。删除序列化结果中的全部空格会改动原始数据。"
+    },
+    "en": {
+      "title": "Python compact JSON output without changing spaces inside strings",
+      "question": "Serialize an insertion-ordered object on one line with no padding after commas or colons. Keep Unicode and spaces in keys and values.",
+      "answer": "Pass separators=(',', ':') and ensure_ascii=False to json.dumps and leave indentation off. These separators control items and key-value pairs. Removing spaces from the resulting string globally would corrupt data."
+    },
+    "scope": "Python 3.12. JSON object with string keys in input order. Values may be nested JSON with integers, no floats or lone surrogates. Output is compact text, without sorting or canonicalization.",
+    "assumption": "All spaces in JSON text are formatting.",
+    "failure": "A global replacement changes keys and string values.",
+    "source": "https://docs.python.org/3.12/library/json.html#json.dump",
+    "tests": [
+      {
+        "input": {
+          "full name": "Li Lei",
+          "n": 2
+        },
+        "expect": "{\"full name\":\"Li Lei\",\"n\":2}"
+      },
+      {
+        "input": {
+          "x": [
+            1,
+            2,
+            null
+          ]
+        },
+        "expect": "{\"x\":[1,2,null]}"
+      },
+      {
+        "input": {},
+        "expect": "{}"
+      },
+      {
+        "input": {
+          "字": "空 格"
+        },
+        "expect": "{\"字\":\"空 格\"}"
+      },
+      {
+        "input": {
+          "a": false,
+          "b": " : "
+        },
+        "expect": "{\"a\":false,\"b\":\" : \"}"
+      }
+    ],
+    "queries": [
+      "Python json.dumps compact separators remove spaces outside strings",
+      "Python json.dumps 紧凑输出去掉字符串外空格",
+      "Python compact JSON with separators preserve spaces in strings"
+    ]
+  },
+  "missing-key": {
+    "intent": "fallback-only-if-dictionary-key-is-absent",
+    "tags": [
+      "Python",
+      "dict",
+      "get"
+    ],
+    "zh": {
+      "title": "Python 字典缺键才回退，怎样保留显式的 None",
+      "question": "接口缺少字段时要取默认值，但字段值为 None、False、零或空字符串时要原样返回。",
+      "answer": "用 obj.get(key, default)。仅在键不存在时返回默认值。不要用 obj.get(key) or default，后者会替换所有假值。这里的 default 已经算好，不处理延迟计算。"
+    },
+    "en": {
+      "title": "Python dict.get default only for missing keys while keeping None",
+      "question": "Use a fallback for an absent field but preserve explicit None, False, zero and the empty string.",
+      "answer": "Use obj.get(key, default). Only an absent key selects the default. Using obj.get(key) or default also replaces falsy values. This assumes the fallback is already computed."
+    },
+    "scope": "Python 3.12. Input [plain JSON object, exact string key, ready fallback value]. Single level only. Null maps to None.",
+    "assumption": "A missing key is equivalent to any falsy value.",
+    "failure": "An explicit override gets replaced by the fallback.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#dict.get",
+    "tests": [
+      {
+        "input": [
+          {
+            "a": null
+          },
+          "a",
+          9
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          {},
+          "a",
+          9
+        ],
+        "expect": 9
+      },
+      {
+        "input": [
+          {
+            "a": false
+          },
+          "a",
+          1
+        ],
+        "expect": false
+      },
+      {
+        "input": [
+          {
+            "a": 0
+          },
+          "a",
+          4
+        ],
+        "expect": 0
+      },
+      {
+        "input": [
+          {
+            "a": ""
+          },
+          "a",
+          "x"
+        ],
+        "expect": ""
+      }
+    ],
+    "queries": [
+      "Python dict.get default only for missing keys keep None",
+      "Python 字典缺键才用默认值保留 None",
+      "Python dict get fallback missing key versus None"
+    ]
+  },
+  "sql-except": {
+    "intent": "sqlite-distinct-left-minus-right-including-null",
+    "tags": [
+      "SQLite",
+      "EXCEPT",
+      "SQL"
+    ],
+    "zh": {
+      "title": "SQLite EXCEPT 求左表减右表的去重差集时怎样处理 NULL",
+      "question": "从左列找出右列没有的值。重复值只出现一次，两边都有 NULL 时去掉它，仅左边有则保留一个。按升序输出。",
+      "answer": "用 SELECT v FROM lhs EXCEPT SELECT v FROM rhs ORDER BY v。SQLite 的复合查询去重会把两个 NULL 当作相同值。仅左侧有 NULL 时它排在最前。普通等号关联不具备同样的空值语义。"
+    },
+    "en": {
+      "title": "SQLite EXCEPT distinct left difference with NULL values",
+      "question": "List each left value absent on the right once in ascending order. Remove null if both sides contain it. Keep one null when only the left side has it.",
+      "answer": "Use SELECT v FROM lhs EXCEPT SELECT v FROM rhs ORDER BY v. SQLite treats nulls as equal for compound-query duplicate elimination. A surviving null sorts first. An ordinary equality comparison has different null behavior."
+    },
+    "scope": "SQLite. Input two single-column lists of signed 32-bit integers or null. Distinct left set difference sorted ascending with null first.",
+    "assumption": "Equality-based filtering preserves the same null semantics.",
+    "failure": "Null may survive even when both sets contain it.",
+    "source": "https://www.sqlite.org/lang_select.html#compound_select_statements",
+    "tests": [
+      {
+        "input": [
+          [
+            null,
+            2,
+            2,
+            1
+          ],
+          [
+            null,
+            1
+          ]
+        ],
+        "expect": [
+          2
+        ]
+      },
+      {
+        "input": [
+          [
+            null,
+            null,
+            4,
+            -2
+          ],
+          [
+            1
+          ]
+        ],
+        "expect": [
+          null,
+          -2,
+          4
+        ]
+      },
+      {
+        "input": [
+          [],
+          [
+            3
+          ]
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            2,
+            2
+          ],
+          []
+        ],
+        "expect": [
+          2
+        ]
+      },
+      {
+        "input": [
+          [
+            3,
+            4
+          ],
+          [
+            4,
+            3
+          ]
+        ],
+        "expect": []
+      }
+    ],
+    "queries": [
+      "SQLite EXCEPT distinct set difference with NULL",
+      "SQLite EXCEPT 差集去重如何处理 NULL",
+      "SQLite EXCEPT remove duplicates left difference NULL"
+    ]
+  },
+  "before-dash": {
+    "intent": "sqlite-prefix-before-first-ascii-hyphen",
+    "tags": [
+      "SQLite",
+      "substr",
+      "instr"
+    ],
+    "zh": {
+      "title": "SQLite 用 substr 取第一个横杠前的内容，没有横杠时怎样保留原文",
+      "question": "产品编号可能有多个半角短横杠。只取第一个之前的前缀，没有分隔符就原样返回，开头就是分隔符则返回空字符串。",
+      "answer": "使用 substr(x, 1, instr(x || '-', '-') - 1)。instr 从 1 开始计数。只在查找时追加短横杠，保证没找到原始分隔符时也能得到原文长度。从未追加的 x 取子串。"
+    },
+    "en": {
+      "title": "SQLite substr before first dash and keep the whole string if absent",
+      "question": "Extract the prefix before the first ASCII hyphen. Keep the full code if there is no separator and return an empty string for a leading separator.",
+      "answer": "Use substr(x, 1, instr(x || '-', '-') - 1). The position from instr is one-based. Append a hyphen only for locating the boundary so a missing separator yields the full length. Slice the original text."
+    },
+    "scope": "SQLite. A non-null text string without U+0000. Only the ASCII hyphen-minus is a separator. Output is text, without trimming.",
+    "assumption": "The first separator always exists.",
+    "failure": "A zero position gives an unintended negative substring length.",
+    "source": "https://www.sqlite.org/lang_corefunc.html#instr",
+    "tests": [
+      {
+        "input": "ABC",
+        "expect": "ABC"
+      },
+      {
+        "input": "a-b-c",
+        "expect": "a"
+      },
+      {
+        "input": "-beta",
+        "expect": ""
+      },
+      {
+        "input": "",
+        "expect": ""
+      },
+      {
+        "input": "订单—A-2",
+        "expect": "订单—A"
+      }
+    ],
+    "queries": [
+      "SQLite substr before first dash keep whole string if missing",
+      "SQLite substr 取第一个横杠前内容没有横杠保留原文",
+      "SQLite instr substring before first hyphen if present"
+    ]
+  },
+  "next-row": {
+    "intent": "sqlite-following-row-id-in-ordered-partition",
+    "tags": [
+      "SQLite",
+      "LEAD",
+      "SQL"
+    ],
+    "zh": {
+      "title": "SQLite LEAD 怎样分组取下一行并稳定处理相同时间",
+      "question": "给定分组名、整数时间和唯一事件编号，在每组按时间、编号升序排列。为每行返回当前编号和下一行编号，组尾返回 NULL。",
+      "answer": "使用 LEAD(id) OVER (PARTITION BY grp ORDER BY t, id)。唯一编号决定相同时间的先后，PARTITION BY 防止跳到下一组。外层再按 grp, t, id 排序以固定输出顺序。"
+    },
+    "en": {
+      "title": "SQLite LEAD get the next row per group with tied timestamps",
+      "question": "For each event return its ID and the next ID in the same group, ordered by increasing time and then ID. Use null at each group end.",
+      "answer": "Use LEAD(id) OVER (PARTITION BY grp ORDER BY t, id). A unique ID breaks time ties and partitioning prevents crossing group boundaries. Add an outer ORDER BY grp, t, id to fix the output order."
+    },
+    "scope": "SQLite with window functions. Rows [ASCII group name, integer time, globally unique integer ID]. Signed 32-bit integers. Return [id, next id or null] pairs in group, time, ID order.",
+    "assumption": "A global next row always belongs to the same group.",
+    "failure": "The last row can link to an unrelated group.",
+    "source": "https://www.sqlite.org/windowfunctions.html#built_in_window_functions",
+    "tests": [
+      {
+        "input": [
+          [
+            "b",
+            1,
+            3
+          ],
+          [
+            "a",
+            1,
+            1
+          ],
+          [
+            "a",
+            1,
+            2
+          ]
+        ],
+        "expect": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            null
+          ],
+          [
+            3,
+            null
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "x",
+            2,
+            1
+          ],
+          [
+            "x",
+            1,
+            5
+          ]
+        ],
+        "expect": [
+          [
+            5,
+            1
+          ],
+          [
+            1,
+            null
+          ]
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            "z",
+            0,
+            0
+          ]
+        ],
+        "expect": [
+          [
+            0,
+            null
+          ]
+        ]
+      },
+      {
+        "input": [
+          [
+            "a",
+            7,
+            2
+          ],
+          [
+            "a",
+            7,
+            1
+          ],
+          [
+            "a",
+            8,
+            0
+          ]
+        ],
+        "expect": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            0,
+            null
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite LEAD next row per group ordered by time and id",
+      "SQLite LEAD 分组按时间编号取下一行",
+      "SQLite LEAD next event in each partition"
+    ]
+  },
+  "adjacent-pairs": {
+    "intent": "adjacent-overlapping-pairs-in-original-order",
+    "tags": [
+      "Python",
+      "itertools",
+      "pairwise"
+    ],
+    "zh": {
+      "title": "Python 用 itertools.pairwise 如何生成重叠的相邻元素对",
+      "question": "给一串按输入顺序到达的数，输出每一对相邻值。中间元素同时属于前后两对。末项与首项不相连。",
+      "answer": "用 itertools.pairwise(values) 依次取相邻对，并把每对转为列表。有 n 个元素时返回 max(n-1, 0) 对。按两项一批切分会漏掉跨批次的相邻对。"
+    },
+    "en": {
+      "title": "Python itertools.pairwise overlapping adjacent pairs of a list",
+      "question": "Return every adjacent pair of values in input order. Middle entries participate twice. Do not connect the last value to the first.",
+      "answer": "Use itertools.pairwise(values) and convert each tuple to a list. For n elements this yields max(n-1, 0) pairs. Taking disjoint batches of two loses adjacent pairs at batch boundaries."
+    },
+    "scope": "Python 3.12. One small list of integers. Preserve order and duplicate values. No wraparound.",
+    "assumption": "Disjoint batches cover every adjacency.",
+    "failure": "The transition between two batches is omitted.",
+    "source": "https://docs.python.org/3.12/library/itertools.html#itertools.pairwise",
+    "tests": [
+      {
+        "input": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "expect": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            3,
+            4
+          ]
+        ]
+      },
+      {
+        "input": [
+          4,
+          4,
+          1
+        ],
+        "expect": [
+          [
+            4,
+            4
+          ],
+          [
+            4,
+            1
+          ]
+        ]
+      },
+      {
+        "input": [
+          9
+        ],
+        "expect": []
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          2,
+          -1
+        ],
+        "expect": [
+          [
+            2,
+            -1
+          ]
+        ]
+      }
+    ],
+    "queries": [
+      "Python itertools.pairwise overlapping adjacent pairs from list",
+      "Python itertools.pairwise 列表相邻元素配对",
+      "Python list consecutive pairs with pairwise"
+    ]
+  },
+  "nonempty-all": {
+    "intent": "require-nonempty-list-of-true-flags",
+    "tags": [
+      "Python",
+      "all",
+      "bool"
+    ],
+    "zh": {
+      "title": "Python all 空列表返回真，如何要求至少有一次检查且全部通过",
+      "question": "验证步骤返回布尔列表。没有执行任何检查时不能标记通过。非空列表中必须每一项都为真。",
+      "answer": "对列表使用 bool(flags) and all(flags)。空列表的 all 结果为 True，单独检查长度可以避免误判。此写法限定为列表，不能通过生成器对象本身的真假来判断是否为空。"
+    },
+    "en": {
+      "title": "Python all returns True for an empty list but checks must be nonempty",
+      "question": "Given a list of boolean checks, require at least one check to have run and every check to pass.",
+      "answer": "For a list use bool(flags) and all(flags). The empty list alone passes all(), so test nonemptiness separately. Do not use the truth value of a generator object to infer whether it will yield any items."
+    },
+    "scope": "Python 3.12. An actual list of booleans. Return a boolean. No generators or string-to-boolean conversion.",
+    "assumption": "all() alone proves some checks ran.",
+    "failure": "An empty run looks like a successful verification.",
+    "source": "https://docs.python.org/3.12/library/functions.html#all",
+    "tests": [
+      {
+        "input": [],
+        "expect": false
+      },
+      {
+        "input": [
+          true
+        ],
+        "expect": true
+      },
+      {
+        "input": [
+          false
+        ],
+        "expect": false
+      },
+      {
+        "input": [
+          true,
+          false
+        ],
+        "expect": false
+      },
+      {
+        "input": [
+          true,
+          true,
+          true
+        ],
+        "expect": true
+      }
+    ],
+    "queries": [
+      "Python all empty list returns True require nonempty flags",
+      "Python all 空列表为真要求非空",
+      "Python all on empty iterable must fail for empty list"
+    ]
+  },
+  "all-suffixes": {
+    "intent": "ordered-multiple-extensions-of-posix-name",
+    "tags": [
+      "Python",
+      "pathlib",
+      "suffixes"
+    ],
+    "zh": {
+      "title": "Python pathlib 如何获取文件全部后缀，例如 tar.gz",
+      "question": "给定普通 POSIX 路径，按从左到右顺序列出文件名的每个后缀，包含各自的点。目录里的点忽略。没有后缀时返回空列表。",
+      "answer": "使用 PurePosixPath(name).suffixes。suffix 仅给出最后一个后缀。这里只按文件名的点拆分，版本中的点也参与分隔，不能从后缀判断真实文件内容。"
+    },
+    "en": {
+      "title": "Python pathlib get all suffixes of a path including archive.tar.gz",
+      "question": "List each extension of a POSIX file name in order, including its leading dot. Ignore dots in parent directories. Return an empty list if none exist.",
+      "answer": "Use PurePosixPath(name).suffixes. The singular suffix only returns the last extension. This is lexical splitting, so dots in version numbers count too. File contents cannot be inferred."
+    },
+    "scope": "Python 3.12. POSIX file paths ending in a nonempty ordinary file name with no leading, trailing or consecutive dots. Return suffix strings without touching the filesystem.",
+    "assumption": "A single suffix describes the complete extension sequence.",
+    "failure": "An earlier suffix such as .tar is lost.",
+    "source": "https://docs.python.org/3.12/library/pathlib.html#pathlib.PurePath.suffixes",
+    "tests": [
+      {
+        "input": "out/archive.tar.gz",
+        "expect": [
+          ".tar",
+          ".gz"
+        ]
+      },
+      {
+        "input": "dir.v2/file",
+        "expect": []
+      },
+      {
+        "input": "x.txt",
+        "expect": [
+          ".txt"
+        ]
+      },
+      {
+        "input": "x.v1.2.csv",
+        "expect": [
+          ".v1",
+          ".2",
+          ".csv"
+        ]
+      },
+      {
+        "input": "README",
+        "expect": []
+      }
+    ],
+    "queries": [
+      "Python pathlib all suffixes for archive.tar.gz",
+      "Python pathlib 获取文件全部后缀 tar.gz",
+      "Python pathlib multiple suffixes including tar.gz"
+    ]
+  }
+}
