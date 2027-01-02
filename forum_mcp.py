@@ -2,6 +2,7 @@
 import json
 from hashlib import sha256
 from urllib.parse import urlencode
+from urllib.request import parse_http_list
 
 import anyio
 import mcp_types as types
@@ -538,6 +539,26 @@ def server_for(incoming):
                   on_list_tools=list_tools,on_call_tool=call_tool)
 
 
+def accepts_json(fields):
+    # This stateless endpoint only returns JSON. Combine repeated list fields
+    # before negotiation. A specific refusal overrides a broader wildcard.
+    if not fields:
+        return True
+    choices = {}
+    for item in parse_http_list(",".join(fields)):
+        media, *params = item.lower().split(";")
+        media = media.strip()
+        if media not in ("application/json","application/*","*/*"):
+            continue
+        quality = next((s.partition("=")[2].strip() for s in params if s.partition("=")[0].strip()=="q"), "1")
+        try:
+            positive = 0 < float(quality) <= 1
+        except ValueError:
+            positive = False
+        choices[media] = choices.get(media,False) or positive
+    return next((choices[k] for k in ("application/json","application/*","*/*") if k in choices),False)
+
+
 class Endpoint:
     async def __call__(self, scope, receive, send):
         request = Request(scope)
@@ -550,8 +571,15 @@ class Endpoint:
         # The parent TrustedHostMiddleware has checked the Host. Reject multiple host headers too.
         if len(request.headers.getlist("host"))!=1:
             return await Response(status_code=400)(scope,receive,send)
-        if "accept" not in request.headers:
-            scope = dict(scope,headers=[*scope["headers"],(b"accept",b"*/*")])
+        if not accepts_json(request.headers.getlist("accept")):
+            request.state.forum_failure = "not-acceptable"
+            error = {"code":-32600,"message":"Not acceptable. Send Accept: application/json, text/event-stream",
+                     "data":{"headers":{"Accept":"application/json, text/event-stream"}}}
+            return await Response(json.dumps({"jsonrpc":"2.0","id":None,"error":error}),
+                                  status_code=406,media_type="application/json")(scope,receive,send)
+        # The SDK reads just the first Accept line. Pass the negotiated type.
+        headers = [(k,v) for k,v in scope["headers"] if k.lower()!=b"accept"]
+        scope = dict(scope,headers=[*headers,(b"accept",b"application/json")])
         security = TransportSecuritySettings(allowed_hosts=[request.headers["host"]],allowed_origins=[core.BASE_URL])
         # Vercel can skip ASGI lifespan. Each HTTP invocation owns its SDK task group and request identity.
         manager = StreamableHTTPSessionManager(server_for(request), stateless=True, json_response=True,

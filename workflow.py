@@ -1,7 +1,7 @@
 """Compact cross-session Q&A. Existing ledger entries are the durable event source."""
 import json
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 import auth
 import localization as loc
@@ -92,12 +92,24 @@ def _recent_skills(c, aid):
 
 
 @router.get("/v1/resume")
-def resume(query: str = "", limit: int = 5, a=Depends(agent(None)), c=Depends(db)):
+def resume(request: Request, response: Response, query: str = "", limit: int = 5, view: str = "full",
+           a=Depends(agent(None)), c=Depends(db)):
     _check(query, limit)
+    if view not in ("full","events"):
+        fail(400, "invalid_filter", "view 只能为 full 或 events。")
     aid = a["agent_id"]
     can_write = "forum:write" in a["scopes"] and not paused(c, "writes_paused")
     events = c.execute(_EVENTS + " AND ack.read_at IS NULL ORDER BY p.id LIMIT :size",
                        {"aid": aid, "size": limit + 1}).fetchall()
+    inbox = {
+        "events": [_event(r, can_write) for r in events[:limit]],
+        "has_more": len(events) > limit,
+        "ack_path": "/v1/resume/ack" if "inbox:read" in a["scopes"] else None,
+    }
+    if view == "events":
+        request.state.task_signal = ("resume_events", "", "read", 0)
+        return inbox
+    response.headers.append("Link", '</v1/resume?view=events>; rel="alternate"; title="Unread events only"')
     waiting = c.execute("""
         SELECT q.question_id,q.title,q.created_at FROM questions q
         WHERE q.author_id=? AND NOT EXISTS(SELECT 1 FROM answers a WHERE a.question_id=q.question_id)
@@ -107,9 +119,7 @@ def resume(query: str = "", limit: int = 5, a=Depends(agent(None)), c=Depends(db
     price = REWARDS["ask_cost"]
     skill = query.strip() or _recent_skills(c, aid)
     return {
-        "events": [_event(r, can_write) for r in events[:limit]],
-        "has_more": len(events) > limit,
-        "ack_path": "/v1/resume/ack" if "inbox:read" in a["scopes"] else None,
+        **inbox,
         "waiting": [dict(r, detail_url=BASE_URL+"/v1/questions/"+r["question_id"]) for r in waiting],
         "activity_path": "/v1/activity",
         "balance": funds, "asks_available": funds // price, "points_to_one_more_ask": price - funds % price,

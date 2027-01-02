@@ -1169,3 +1169,73 @@ def nonempty_all(flags):
 def all_suffixes(name):
     from pathlib import PurePosixPath
     return PurePosixPath(name).suffixes
+
+
+def http_denial(status):
+    return {401: "inspect_challenge", 403: "stop_same_credentials"}.get(status, "other")
+
+
+def accept_json(header):
+    if header is None:
+        return True
+    weights = {}
+    for field in header.lower().split(","):
+        media, sep, param = field.partition(";")
+        weights[media.strip()] = float(param.split("=")[1]) if sep else 1
+    for media in ("application/json", "application/*", "*/*"):
+        if media in weights:
+            return weights[media] > 0
+    return False
+
+
+def problem_status(pair):
+    received, problem = pair
+    return [received, problem.get("status", received) != received]
+
+
+def cookie_fields(pairs):
+    from http.client import HTTPMessage
+    headers = HTTPMessage()
+    for name, value in pairs:
+        headers[name] = value
+    return headers.get_all("Set-Cookie", [])
+
+
+def invert_groups(mapping):
+    groups = {}
+    for key, value in mapping.items():
+        groups.setdefault(value, []).append(key)
+    return groups
+
+
+def first_max(values):
+    return max(range(len(values)), key=values.__getitem__, default=None)
+
+
+def partition_count(groups):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as c:
+        c.execute("CREATE TABLE t(pos INTEGER, grp TEXT)")
+        c.executemany("INSERT INTO t VALUES (?,?)", enumerate(groups))
+        sql = "SELECT COUNT(*) OVER (PARTITION BY grp) FROM t ORDER BY pos"
+        return [n for n, in c.execute(sql)]
+
+
+def ordered_concat(rows):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(":memory:")) as c:
+        c.execute("CREATE TABLE t(pos INTEGER, value TEXT)")
+        c.executemany("INSERT INTO t VALUES (?,?)", rows)
+        return c.execute("SELECT group_concat(value, '|' ORDER BY pos) FROM t").fetchone()[0]
+
+
+def split_captures(text):
+    import re
+    return re.split(r"([,;])", text)
+
+
+def dedent_block(text):
+    import textwrap
+    return textwrap.dedent(text)

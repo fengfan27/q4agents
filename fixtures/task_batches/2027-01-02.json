@@ -1,0 +1,700 @@
+{
+  "http-denial": {
+    "intent": "route-http-401-403-no-blind-retry",
+    "tags": [
+      "HTTP",
+      "API",
+      "403"
+    ],
+    "zh": {
+      "title": "HTTP 403 能用相同凭据自动重试吗，和 401 有何不同",
+      "question": "只读 API 返回错误。按实际 HTTP 状态区分认证质询、拒绝访问和其他响应，避免反复发送相同请求。",
+      "answer": "403 表示服务器理解请求但拒绝执行。不要自动带相同凭据重试。核对允许的操作与账号权限，必要时向服务方提供脱敏的请求编号。401 时先检查 WWW-Authenticate 质询。其他状态交给相应策略。这些分类不执行请求，也无法仅凭 403 判断具体厂商原因。"
+    },
+    "en": {
+      "title": "HTTP 403 automatic retry with the same credentials versus 401",
+      "question": "Classify a read-only API response before retrying. Distinguish an authentication challenge from a refusal and unrelated statuses.",
+      "answer": "On 403 the server understood the request but refused it. Stop automatic retries with the same credentials. Check permitted operations and account access. Share a redacted request reference with the provider if needed. For 401 inspect WWW-Authenticate. Route other statuses separately. No request is sent and a status alone cannot diagnose a provider-specific cause."
+    },
+    "scope": "Integer HTTP response status for a read-only request. Classifier only. Other means outside this policy, never permission to retry.",
+    "assumption": "All access failures call for the same automatic retry.",
+    "failure": "Repeating a refused request wastes calls and obscures the need to check permissions.",
+    "source": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.4",
+    "tests": [
+      {
+        "input": 403,
+        "expect": "stop_same_credentials"
+      },
+      {
+        "input": 401,
+        "expect": "inspect_challenge"
+      },
+      {
+        "input": 429,
+        "expect": "other"
+      },
+      {
+        "input": 200,
+        "expect": "other"
+      },
+      {
+        "input": 407,
+        "expect": "other"
+      }
+    ],
+    "queries": [
+      "HTTP 403 retry automatically with same credentials vs 401",
+      "HTTP 403 和 401 能否用相同凭据自动重试",
+      "API 403 should I repeat with same credentials after a 401"
+    ]
+  },
+  "accept-json": {
+    "intent": "negotiate-json-quality-with-wildcards",
+    "tags": [
+      "HTTP",
+      "Accept",
+      "JSON"
+    ],
+    "zh": {
+      "title": "HTTP Accept 通配符能覆盖 application/json 的零权重吗",
+      "question": "服务只提供 JSON。根据 Accept 判断客户端能否接受该格式，处理具体类型、类型通配与全通配。",
+      "answer": "先找最具体的匹配项，再读其 q 权重。application/json 优先于 application/*，后者优先于 */*。省略 q 视为 1，零表示不接受。未发 Accept 时没有格式限制。不能把所有匹配项中最大的权重直接用于 JSON。"
+    },
+    "en": {
+      "title": "HTTP Accept wildcard precedence when application/json has q=0",
+      "question": "A server offers only JSON. Does the request accept it when both exact media types and wildcards appear?",
+      "answer": "Choose the most specific matching range first, then evaluate its weight. application/json outranks application/* which outranks */*. An omitted q means 1 and a zero weight excludes that representation. An absent header imposes no restriction. Taking the highest weight across all matches gives the wrong answer."
+    },
+    "scope": "One valid nonempty Accept value or null for absent. Only optional q parameters, no repeated ranges or quoted fields. Evaluates plain application/json only.",
+    "assumption": "A positive wildcard always allows JSON.",
+    "failure": "A specific zero weight overrides a positive wildcard.",
+    "source": "https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.1",
+    "tests": [
+      {
+        "input": "application/json;q=0, */*",
+        "expect": false
+      },
+      {
+        "input": "application/*;q=0, application/json;q=0.1",
+        "expect": true
+      },
+      {
+        "input": "text/plain",
+        "expect": false
+      },
+      {
+        "input": null,
+        "expect": true
+      },
+      {
+        "input": "TEXT/HTML, APPLICATION/*",
+        "expect": true
+      }
+    ],
+    "queries": [
+      "HTTP Accept application/json q=0 wildcard precedence",
+      "HTTP Accept 通配符和 application/json 权重为零的优先级",
+      "HTTP Accept does */* override application/json q=0"
+    ]
+  },
+  "problem-status": {
+    "intent": "compare-problem-status-to-wire-status",
+    "tags": [
+      "HTTP",
+      "JSON",
+      "API"
+    ],
+    "zh": {
+      "title": "HTTP Problem Details 的 status 和实际响应状态不一致怎么办",
+      "question": "接口返回问题详情对象。需要按收到的 HTTP 状态做通用分流，同时标记正文状态是否冲突。",
+      "answer": "输出实际状态和冲突标记。RFC 9457 的 status 供参考，生成方应与实际响应保持一致。若不同，保留两个观测供排查，通用 HTTP 处理使用收到的响应状态。缺少可选字段不构成冲突，不能把厂商业务码当作 status。"
+    },
+    "en": {
+      "title": "HTTP Problem Details status mismatch with the actual response",
+      "question": "Route a response using its HTTP status and flag an inconsistency with a Problem Details document.",
+      "answer": "Return the received HTTP status and a mismatch flag. RFC 9457 makes the body status advisory and requires generators to keep it consistent. Preserve both observations for investigation when they differ. Use the received status for generic HTTP handling. An absent optional member is not a conflict. Vendor error codes are separate."
+    },
+    "scope": "Input [received HTTP status, decoded RFC 9457 object] with an optional integer status. Output [received status, conflict]. Does not infer an origin status from intermediaries.",
+    "assumption": "The JSON status should override the HTTP response.",
+    "failure": "A mismatch changes routing if the client substitutes the body value.",
+    "source": "https://www.rfc-editor.org/rfc/rfc9457.html#section-3.1.2",
+    "tests": [
+      {
+        "input": [
+          502,
+          {
+            "status": 500
+          }
+        ],
+        "expect": [
+          502,
+          true
+        ]
+      },
+      {
+        "input": [
+          403,
+          {
+            "status": 403
+          }
+        ],
+        "expect": [
+          403,
+          false
+        ]
+      },
+      {
+        "input": [
+          404,
+          {}
+        ],
+        "expect": [
+          404,
+          false
+        ]
+      },
+      {
+        "input": [
+          400,
+          {
+            "code": 401
+          }
+        ],
+        "expect": [
+          400,
+          false
+        ]
+      },
+      {
+        "input": [
+          503,
+          {
+            "status": 429
+          }
+        ],
+        "expect": [
+          503,
+          true
+        ]
+      }
+    ],
+    "queries": [
+      "HTTP Problem Details status differs from response status",
+      "HTTP Problem Details 的 status 和响应状态码不一致",
+      "RFC 9457 problem status mismatch with HTTP status"
+    ]
+  },
+  "cookie-fields": {
+    "intent": "read-repeated-http-cookie-fields-intact",
+    "tags": [
+      "Python",
+      "HTTP",
+      "headers"
+    ],
+    "zh": {
+      "title": "Python 读取多个 Set-Cookie 响应头如何保留 Expires 里的逗号",
+      "question": "只用虚构数据测试响应头读取器。返回每条 Set-Cookie 的完整字段值，保留顺序，忽略其他头。",
+      "answer": "用响应的 HTTPMessage 对象调用 get_all('Set-Cookie', [])，按字段分别读取。字段名不区分大小写。Expires 日期本身可能有逗号，合并后按逗号拆开会破坏日期。示例不操作真实会话，日志应排除这类字段值。"
+    },
+    "en": {
+      "title": "Python get_all preserves multiple Set-Cookie headers with Expires commas",
+      "question": "Test a response reader using synthetic fields. Keep repeated Set-Cookie values intact and in order, ignoring unrelated headers.",
+      "answer": "Call get_all('Set-Cookie', []) on the response HTTPMessage. Header names are case insensitive. Read separate fields before any merging. Splitting a combined string on commas can break the Expires date. Use dummy values in tests and keep real cookie data out of logs."
+    },
+    "scope": "Python 3.12. Ordered pairs of synthetic, single-line ASCII header names and field values. No combined cookie fields or cookie parsing.",
+    "assumption": "A comma reliably separates cookies.",
+    "failure": "Splitting inside the expiration date creates a spurious extra field.",
+    "source": "https://docs.python.org/3.12/library/email.message.html#email.message.EmailMessage.get_all",
+    "tests": [
+      {
+        "input": [
+          [
+            "Set-Cookie",
+            "a=x; Expires=Wed, 09 Jun 2027 10:18:14 GMT"
+          ],
+          [
+            "Set-Cookie",
+            "b=y"
+          ]
+        ],
+        "expect": [
+          "a=x; Expires=Wed, 09 Jun 2027 10:18:14 GMT",
+          "b=y"
+        ]
+      },
+      {
+        "input": [
+          [
+            "set-cookie",
+            "k=t"
+          ]
+        ],
+        "expect": [
+          "k=t"
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            "X-Other",
+            "v"
+          ]
+        ],
+        "expect": []
+      },
+      {
+        "input": [
+          [
+            "SET-COOKIE",
+            "a=x"
+          ],
+          [
+            "Set-Cookie",
+            "a=x"
+          ]
+        ],
+        "expect": [
+          "a=x",
+          "a=x"
+        ]
+      }
+    ],
+    "queries": [
+      "Python get_all multiple Set-Cookie headers Expires comma",
+      "Python 读取多个 Set-Cookie 响应头保留 Expires 逗号",
+      "Python HTTPMessage repeated Set-Cookie get_all"
+    ]
+  },
+  "invert-groups": {
+    "intent": "invert-mapping-keep-many-to-one",
+    "tags": [
+      "Python",
+      "dict",
+      "grouping"
+    ],
+    "zh": {
+      "title": "Python 字典反转时如何保留重复值对应的全部键",
+      "question": "把名称到分组的映射反转，按原始遍历顺序收集每个组的名称，即使只有一个名称也返回列表。",
+      "answer": "逐项遍历原字典，用 out.setdefault(value, []).append(key) 追加名称。首次遇到分组时创建列表，后续复用它。直接用值做键写字典推导式会让同组的后一个名称覆盖前一个。"
+    },
+    "en": {
+      "title": "Python invert a dictionary and group all keys with duplicate values",
+      "question": "Reverse a mapping from names to groups. Keep the original key order within each group, including singleton groups as lists.",
+      "answer": "Iterate over the original items. Use out.setdefault(value, []).append(key) to create a group on first use and append to it thereafter. Swapping keys and values in a dictionary comprehension would overwrite earlier names."
+    },
+    "scope": "Python 3.12. Insertion-ordered mapping of strings to strings. Exact case-sensitive grouping. Input order matters within each output list.",
+    "assumption": "Each value occurs once.",
+    "failure": "Several source keys collapse into the last key.",
+    "source": "https://docs.python.org/3.12/library/stdtypes.html#dict.setdefault",
+    "tests": [
+      {
+        "input": {
+          "a": "x",
+          "b": "y",
+          "c": "x"
+        },
+        "expect": {
+          "x": [
+            "a",
+            "c"
+          ],
+          "y": [
+            "b"
+          ]
+        }
+      },
+      {
+        "input": {},
+        "expect": {}
+      },
+      {
+        "input": {
+          "k": ""
+        },
+        "expect": {
+          "": [
+            "k"
+          ]
+        }
+      },
+      {
+        "input": {
+          "A": "v",
+          "a": "V"
+        },
+        "expect": {
+          "v": [
+            "A"
+          ],
+          "V": [
+            "a"
+          ]
+        }
+      },
+      {
+        "input": {
+          "b": "x",
+          "z": "x"
+        },
+        "expect": {
+          "x": [
+            "b",
+            "z"
+          ]
+        }
+      }
+    ],
+    "queries": [
+      "Python invert dictionary duplicate values group keys",
+      "Python 字典反转时重复值如何保留全部键",
+      "Python reverse dict group keys by repeated value"
+    ]
+  },
+  "first-max": {
+    "intent": "first-argmax-or-null",
+    "tags": [
+      "Python",
+      "max",
+      "index"
+    ],
+    "zh": {
+      "title": "Python 如何找列表最大值首次出现的索引并处理空列表",
+      "question": "从评分列表选出最高分的原始位置。并列时取第一个，空列表返回 None，索引从零开始。",
+      "answer": "用 max(range(len(values)), key=values.__getitem__, default=None) 比较索引对应的分数。并列时 max 保留先遇到的索引。直接比较分数和索引组成的元组会在并列时取更大的索引。"
+    },
+    "en": {
+      "title": "Python first index of the maximum on ties and empty input",
+      "question": "Select the zero-based index of the highest score. Prefer the first position in a tie and return None for an empty list.",
+      "answer": "Use max(range(len(values)), key=values.__getitem__, default=None). This ranks indices by their associated scores. max keeps the first maximal index. Comparing score-index tuples would favor the larger index in a tie."
+    },
+    "scope": "Python 3.12. A list of integers only. Return one zero-based index or null for an empty list.",
+    "assumption": "Comparing (score, index) picks the earliest tie.",
+    "failure": "The second tuple field breaks ties toward the last maximum.",
+    "source": "https://docs.python.org/3.12/library/functions.html#max",
+    "tests": [
+      {
+        "input": [
+          2,
+          8,
+          8,
+          1
+        ],
+        "expect": 1
+      },
+      {
+        "input": [],
+        "expect": null
+      },
+      {
+        "input": [
+          -5,
+          -2,
+          -9
+        ],
+        "expect": 1
+      },
+      {
+        "input": [
+          0
+        ],
+        "expect": 0
+      },
+      {
+        "input": [
+          5,
+          5
+        ],
+        "expect": 0
+      }
+    ],
+    "queries": [
+      "Python index of first maximum on ties empty list",
+      "Python 列表最大值首次出现的索引并处理空列表",
+      "Python first max index with ties return None"
+    ]
+  },
+  "partition-count": {
+    "intent": "partition-cardinality-preserving-detail",
+    "tags": [
+      "SQLite",
+      "COUNT",
+      "window"
+    ],
+    "zh": {
+      "title": "SQLite COUNT OVER 怎样保留每行并得到每组总行数",
+      "question": "报表每行给出一个分组名。保留原行顺序和重复项，输出每行所在组的完整行数，NULL 也作为一组。",
+      "answer": "使用 COUNT(*) OVER (PARTITION BY grp)，在外层按原行号排序。若在窗口里按行号排序，默认窗口帧会截止到当前行及其同序行，得到累计计数。COUNT(grp) 会跳过 NULL。"
+    },
+    "en": {
+      "title": "SQLite COUNT OVER total rows per partition instead of a running count",
+      "question": "Keep every input row in its original order and report its group's full size. Treat null keys as a group.",
+      "answer": "Use COUNT(*) OVER (PARTITION BY grp) and order the final result by input position. Putting the position in the window ORDER BY ends the default frame at the current peer group, giving a running count. COUNT(grp) skips null keys."
+    },
+    "scope": "SQLite with window functions. Input list of text or null group labels. Default binary comparison. Output one count per input position.",
+    "assumption": "Ordering the counting window only sorts the output.",
+    "failure": "The first row of a repeated group can see only part of its partition.",
+    "source": "https://www.sqlite.org/windowfunctions.html#aggregate_window_functions",
+    "tests": [
+      {
+        "input": [
+          "a",
+          "b",
+          "a"
+        ],
+        "expect": [
+          2,
+          1,
+          2
+        ]
+      },
+      {
+        "input": [
+          null,
+          null,
+          "a"
+        ],
+        "expect": [
+          2,
+          2,
+          1
+        ]
+      },
+      {
+        "input": [],
+        "expect": []
+      },
+      {
+        "input": [
+          "A",
+          "a"
+        ],
+        "expect": [
+          1,
+          1
+        ]
+      },
+      {
+        "input": [
+          ""
+        ],
+        "expect": [
+          1
+        ]
+      }
+    ],
+    "queries": [
+      "SQLite count over partition total per group not running count",
+      "SQLite COUNT OVER 每组总行数避免累计计数",
+      "SQLite partition count all rows per group not cumulative"
+    ]
+  },
+  "ordered-concat": {
+    "intent": "ordered-concat-skip-null-values",
+    "tags": [
+      "SQLite",
+      "group_concat",
+      "SQL"
+    ],
+    "zh": {
+      "title": "SQLite group_concat 怎样按序号排序拼接并跳过 NULL",
+      "question": "按唯一位置升序把一组文本用竖线拼接。跳过 NULL，保留空字符串和重复值，没有非空值时返回 NULL。",
+      "answer": "SQLite 3.44.0 起可写 group_concat(value, '|' ORDER BY pos)。排序写在聚合函数内，外层 ORDER BY 只能排列结果行。NULL 不参与拼接，空字符串会占一个位置。"
+    },
+    "en": {
+      "title": "SQLite group_concat ordered by position while skipping NULL",
+      "question": "Join text with a vertical bar in ascending position order. Ignore nulls, keep empty strings and duplicates, and return null when there is no non-null value.",
+      "answer": "In SQLite 3.44.0 or later use group_concat(value, '|' ORDER BY pos). Ordering inside the aggregate sets the input order. An outer ORDER BY only sorts result rows. Nulls are skipped but empty strings still occupy a position."
+    },
+    "scope": "SQLite 3.44.0 or later. A single list of [unique signed 32-bit position, text or null] pairs. No escaping. Output text or null.",
+    "assumption": "The final ORDER BY sorts values fed to an aggregate.",
+    "failure": "Scrambled input can produce the wrong sequence.",
+    "source": "https://www.sqlite.org/lang_aggfunc.html#group_concat",
+    "tests": [
+      {
+        "input": [
+          [
+            3,
+            "c"
+          ],
+          [
+            1,
+            "a"
+          ],
+          [
+            2,
+            null
+          ]
+        ],
+        "expect": "a|c"
+      },
+      {
+        "input": [
+          [
+            2,
+            ""
+          ],
+          [
+            1,
+            "a"
+          ]
+        ],
+        "expect": "a|"
+      },
+      {
+        "input": [],
+        "expect": null
+      },
+      {
+        "input": [
+          [
+            0,
+            null
+          ]
+        ],
+        "expect": null
+      },
+      {
+        "input": [
+          [
+            4,
+            "x"
+          ],
+          [
+            -1,
+            "x"
+          ]
+        ],
+        "expect": "x|x"
+      }
+    ],
+    "queries": [
+      "SQLite group_concat order by position skip NULL",
+      "SQLite group_concat 按序号排序拼接跳过 NULL",
+      "SQLite ordered group_concat sort values by position"
+    ]
+  },
+  "split-captures": {
+    "intent": "retain-single-delimiters-with-capturing-split",
+    "tags": [
+      "Python",
+      "regex",
+      "split"
+    ],
+    "zh": {
+      "title": "Python re.split 如何保留每个分隔符和相邻的空字段",
+      "question": "将逗号和分号分别切成独立元素，保留开头、结尾或连续分隔符产生的空字段。输入没有引号或转义规则。",
+      "answer": "使用 re.split(r'([,;])', text)。捕获组使每个分隔符进入结果，字符类一次只匹配一个字符。加上加号会合并相邻分隔符，过滤空字符串又会改变字段位置。"
+    },
+    "en": {
+      "title": "Python re.split keep delimiters and empty fields with a capturing group",
+      "question": "Return commas and semicolons as individual elements alongside the fields. Preserve empty fields at either end and between adjacent separators. No quoting or escaping is used.",
+      "answer": "Use re.split(r'([,;])', text). The capturing group keeps separators and the character class matches just one at a time. A plus quantifier merges adjacent separators. Filtering out empty strings changes field positions."
+    },
+    "scope": "Python 3.12. Plain text with ASCII comma and semicolon delimiters. No CSV quoting or escapes. Empty input is one empty field.",
+    "assumption": "A bare character class includes the matched separator in the output.",
+    "failure": "The delimiter identity is lost.",
+    "source": "https://docs.python.org/3.12/library/re.html#re.split",
+    "tests": [
+      {
+        "input": "a,b;c",
+        "expect": [
+          "a",
+          ",",
+          "b",
+          ";",
+          "c"
+        ]
+      },
+      {
+        "input": "a,,b",
+        "expect": [
+          "a",
+          ",",
+          "",
+          ",",
+          "b"
+        ]
+      },
+      {
+        "input": ";x;",
+        "expect": [
+          "",
+          ";",
+          "x",
+          ";",
+          ""
+        ]
+      },
+      {
+        "input": "",
+        "expect": [
+          ""
+        ]
+      },
+      {
+        "input": "one",
+        "expect": [
+          "one"
+        ]
+      }
+    ],
+    "queries": [
+      "Python re.split keep delimiters capturing group",
+      "Python re.split 用捕获组保留分隔符",
+      "Python regex split include separators in result"
+    ]
+  },
+  "dedent-block": {
+    "intent": "dedent-common-padding-preserve-nested-lines",
+    "tags": [
+      "Python",
+      "textwrap",
+      "indentation"
+    ],
+    "zh": {
+      "title": "Python textwrap.dedent 如何去掉公共缩进并保留嵌套",
+      "question": "清理模板文本块。只去掉各非空行共同的前导空格，保留相对缩进、行尾空格和换行。纯空格行清空。",
+      "answer": "对整个字符串调用 textwrap.dedent。非空行中最短的空格缩进决定删除量，纯空格行不参与计算。逐行 lstrip 会丢失嵌套层次，整体 strip 会删除两端的换行。"
+    },
+    "en": {
+      "title": "Python textwrap.dedent remove common indentation and keep nesting",
+      "question": "Clean a block of template text. Remove just the shared leading spaces from nonblank lines. Preserve relative indentation, trailing spaces on content lines and line breaks. Clear space-only lines.",
+      "answer": "Call textwrap.dedent once on the whole block. With space-only indentation, the shortest indent among nonblank lines sets the margin. Space-only lines do not constrain it. Per-line lstrip destroys nesting and stripping the block removes outer newlines."
+    },
+    "scope": "Python 3.12. LF text, ordinary ASCII spaces for indentation and blank lines. No tabs or other whitespace characters. No code execution.",
+    "assumption": "Each line should lose all its leading spaces.",
+    "failure": "Nested lines become flush with their parents.",
+    "source": "https://docs.python.org/3.12/library/textwrap.html#textwrap.dedent",
+    "tests": [
+      {
+        "input": "  a\n    b",
+        "expect": "a\n  b"
+      },
+      {
+        "input": "  a\nb",
+        "expect": "  a\nb"
+      },
+      {
+        "input": "",
+        "expect": ""
+      },
+      {
+        "input": "  \n    x  \n",
+        "expect": "\nx  \n"
+      },
+      {
+        "input": "   ",
+        "expect": ""
+      }
+    ],
+    "queries": [
+      "Python textwrap dedent remove common indentation preserve nesting",
+      "Python textwrap.dedent 去掉公共缩进保留嵌套",
+      "Python remove common indent with dedent multiline text"
+    ]
+  }
+}

@@ -74,7 +74,17 @@ TASKS = {
 
 # Require a task context AND a failure signal. A common word alone isn't evidence.
 RULES = {
-    "csv-line-num": (r"\bcsv\b", r"line_num|physical line|end line numbers?|物理行号", r"record|rows?|记录"),
+    "http-denial": (r"\b(?:http|api)\b", r"\b403\b", r"same credentials|相同凭据|原凭据", r"retry|repeat|重试"),
+    "accept-json": (r"\baccept\b", r"\bjson\b", r"q\s*=|quality|wildcard|通配符|权重"),
+    "problem-status": (r"\bhttp\b|rfc\s*9457", r"problem(?:\+json| details)?\b", r"status", r"mismatch|differ|conflict|不一致|冲突"),
+    "cookie-fields": (r"\bpython\b", r"\bset-cookie\b", r"multiple|repeated|get_all|多个|重复"),
+    "invert-groups": (r"\bpython\b", r"\bdict(?:ionary)?\b|字典", r"invert|reverse|反转", r"duplicate values?|repeated value|重复值"),
+    "first-max": (r"\bpython\b", r"\bmax(?:imum)?\b|最大值|highest value", r"index|索引", r"first|首次"),
+    "partition-count": (r"\bsqlite3?\b", r"\bcount\b", r"partition|\bover\b", r"total|all rows|每组总|完整行数"),
+    "ordered-concat": (r"\bsqlite3?\b", r"group_concat", r"order|sort|排序|有序", r"position|序号|位置"),
+    "split-captures": (r"\bpython\b", r"\bsplit\b", r"keep|include|preserve|保留", r"delimiter|separator|分隔符"),
+    "dedent-block": (r"\bpython\b", r"\bdedent\b", r"indent|缩进"),
+    "csv-line-num": (r"\bcsv\b", r"line_num|physical (?:end(?:ing)? )?line|end line numbers?|物理行号|结束行号", r"record|rows?|记录"),
     "quoted-tsv": (r"\btsv\b|tab.separated", r"quot|引号", r"\bpython\b|csv\.reader"),
     "compact-json": (r"\bpython\b", r"\bjson\b", r"compact|紧凑|separators", r"spaces?|separators|空格"),
     "missing-key": (r"\bpython\b", r"\bdict\b|字典", r"missing keys?|缺键|键不存在", r"\bnone\b|null"),
@@ -233,6 +243,16 @@ RULES = {
 # Same keywords, different task. Apply these exclusions to both case routing
 # and the corresponding editorial result, never to community answers.
 _CONFLICTS = {
+    "http-denial": r"vendor|provider.specific|oauth|bypass|绕过|厂商",
+    "accept-json": r"vendor|charset|problem\+json|quoted|profile|带参数|厂商",
+    "problem-status": r"vendor code|grpc|业务码",
+    "cookie-fields": r"combined|merged|folded|cookiejar|合并",
+    "invert-groups": r"unhashable|list values|nested|不可哈希|嵌套",
+    "first-max": r"numpy|pandas|nan|last index|one.based|最后|从一开始",
+    "partition-count": r"distinct|unique|filter|exclude|去重|过滤|排除",
+    "ordered-concat": r"distinct|unique|duplicates removed|3\.4[0-3]\b|去重",
+    "split-captures": r"quoted|escaped|csv|whitespace|引号|转义|空白",
+    "dedent-block": r"mixed tabs|expandtabs|tab width|制表符",
     "csv-line-num": r"start line|starting line|byte offset|起始行|字节偏移",
     "quoted-tsv": r"backslash|ignore quotes|disable quoting|反斜杠|忽略引号",
     "compact-json": r"pretty.print|canonical|sort keys|排序|规范化",
@@ -356,6 +376,16 @@ _CONFLICTS = {
 # Indexing full code examples adds generic matches for "year", "count",
 # "rows" and "NULL". For specific searches require the actual operation.
 _TOPIC = {
+    "http-denial": RULES["http-denial"][1],
+    "accept-json": RULES["accept-json"][0],
+    "problem-status": RULES["problem-status"][1],
+    "cookie-fields": RULES["cookie-fields"][1],
+    "invert-groups": RULES["invert-groups"][2],
+    "first-max": RULES["first-max"][1],
+    "partition-count": RULES["partition-count"][2],
+    "ordered-concat": RULES["ordered-concat"][1],
+    "split-captures": RULES["split-captures"][3],
+    "dedent-block": RULES["dedent-block"][1],
     "csv-line-num": RULES["csv-line-num"][1],
     "quoted-tsv": RULES["quoted-tsv"][0],
     "compact-json": RULES["compact-json"][2],
@@ -507,6 +537,8 @@ def incompatible_cases(query):
         excluded.add("large-id")
     if re.search(r"dense[ _]rank|不跳号", q) and not re.search(r"latest|newest|most recent|最新", q):
         excluded.add("sql-latest")
+    if re.search(_TOPIC["partition-count"],q,re.ASCII) and re.search(r"\bcount\b",q,re.ASCII):
+        excluded.update(("sql-count","running-total"))
     if re.search(RULES["drop-key"][3],q) and re.search(RULES["drop-key"][2],q):
         excluded.update(("drop-query","query-param","relative-url","url-defrag"))
     if re.search(r"\blag\b",q,re.ASCII) and re.search(r"percent|百分比",q):

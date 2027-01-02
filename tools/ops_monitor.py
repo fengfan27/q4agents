@@ -21,7 +21,7 @@ CORE = ("known_calls","known_call_errors","unknown_calls","registrations","quest
 TASK = ("task_mcp_details","task_qa_top","task_qa_reads","task_qa_agent_reads","skill_index","skill_reads","case_pages","case_reads","task_calls","mcp_data","via_skill",
         "no_match","task_errors","candidate_data","verified_data","updates","robot_requests","suite_reads","suite_query_reads","search_qa_reads")
 SEARCH_SOURCES = {"Google","Bing","DuckDuckGo","Baidu","Brave"}
-METRICS = (*CORE,*TASK,"catalog_previews","task_link_reads","search_referrer_reads","tools_list","editorial_answers","real_questions","real_answers","known_success","task_success")
+METRICS = (*CORE,*TASK,"resume_events","catalog_previews","task_link_reads","search_referrer_reads","tools_list","editorial_answers","real_questions","real_answers","known_success","task_success")
 FAILURES = {"known_call_errors":"known_calls","task_errors":"task_calls"}
 MCP_TASKS = ("find_regression_case","find_counterexample","find_verified_solution","find_similar_failure","check_solution_updates",
              "list_test_suites","build_regression_suite")
@@ -94,6 +94,8 @@ def snapshots(traffic, overview, today):
                 stats["catalog_previews"]=0
             if day > date(2026,12,30):
                 stats.update(task_link_reads=0,search_referrer_reads=0)
+            if day > date(2027,1,2) and "task_daily" in traffic:
+                stats["resume_events"]=0
             # The MCP protocol breakdown started before the task release.
             if "mcp_protocol" in traffic:
                 stats["tools_list"]=sum(x["requests"] for x in traffic["mcp_protocol"]
@@ -110,6 +112,10 @@ def snapshots(traffic, overview, today):
         n,event,outcome=r["requests"],r["event"],r["outcome"]
         if r["kind"] in ("crawler","probe"):
             stats["robot_requests"]+=n
+            continue
+        if event=="resume_events":
+            if "resume_events" in stats and outcome=="read" and r["kind"]=="verified":
+                stats["resume_events"]+=n
             continue
         if event in ("task_link_read","task_search_referrer"):
             if "task_link_reads" in stats and outcome=="read":

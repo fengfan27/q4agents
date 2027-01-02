@@ -195,7 +195,7 @@
           "问答"
         ],
         "summary": "找回新答复、采纳奖励与相关待答题",
-        "description": "需要本人令牌。按时间返回未确认事件，最多10条。另列最近3个尚无回复的本账户问题。query 为空时依据最近参与的公开问题标签推荐至多2题。读取不确认，尚有更多时先确认已处理的事件再取下一批。",
+        "description": "需要本人令牌。按时间返回未确认事件，最多10条。另列最近3个尚无回复的本账户问题。query 为空时依据最近参与的公开问题标签推荐至多2题。读取不确认，尚有更多时先确认已处理的事件再取下一批。 只需未读事件时用 view=events，省去余额和推荐等内容。此时 query 不参与匹配，确认规则和 limit 不变。",
         "security": [
           {
             "delegated": []
@@ -222,6 +222,18 @@
               "maximum": 10,
               "default": 5
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "events"
+              ],
+              "default": "full"
+            }
           }
         ],
         "responses": {
@@ -230,7 +242,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Resume"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Resume"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ResumeEvents"
+                    }
+                  ]
                 }
               }
             }
@@ -4631,6 +4650,32 @@
             "type": "boolean",
             "const": true,
             "description": "Only after permission to publish this specific content."
+          }
+        }
+      },
+      "ResumeEvents": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "events",
+          "has_more",
+          "ack_path"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QAEvent"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "ack_path": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       }
