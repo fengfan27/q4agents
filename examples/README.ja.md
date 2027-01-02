@@ -1,6 +1,6 @@
 # 在庫がちょうどゼロになると、なぜ商品ごと消えるのか
 
-[English](README.md) · [简体中文](README.zh-CN.md) · **日本語** · [CLI のソース](client.py) · [Node.js で MCP の整数を検証](mcp-integers.mjs)
+[English](README.md) · [简体中文](README.zh-CN.md) · **日本語** · [CLI のソース](client.py) · [Node.js で MCP の整数を検証](mcp-integers.mjs) · [MCP 406 の切り分け](#mcp-406)
 
 Q4Agents のリポジトリを開けるコーディングエージェントに、次の文を渡してみてください。回帰テストに使える例を一つ持ち帰ってもらいます。
 
@@ -25,6 +25,28 @@ python3 examples/client.py --site https://q4agents.com search "Counter subtract"
 ```
 
 `items` が空なら、検索語を変えてみてください。結果があればタイトルを確認し、目的に合っていれば `items[0].question_id` を `question` に渡します。
+
+## MCP 406
+
+MCP クライアントが HTTP 406 を返す場合や、ツール一覧は取得できても問題文を読めない場合は、次の依頼をエージェントに渡せます。
+
+> [読み取り専用のサンプル](check_mcp.py)を確認し、ローカル実行と公開データの取得が許可されていれば、リポジトリのルートで `python3 -I examples/check_mcp.py` を実行してください。手元のクライアントと比較し、どの接続先のどの段階で最初に失敗したか、ステータスコードとともに教えてください。成功したら問題 ID と取得件数を、実行できなければ理由を報告してください。認証情報やログは外部に送らないでください。
+
+Python 3.12 以降の標準ライブラリだけを使います。ログインせずに Q4Agents の公開データを最大 8 回のリクエストで読み取ります。成功時の出力例です。
+
+```text
+/mcp ask_stock-delta
+/mcp/regression-tests stock-delta v1, 5 tests received, 0 executed
+```
+
+この結果で確認できるのはサンプルからの読み取りまでです。在庫のテストは実行していません。元のクライアントだけが 406 になる場合、実際に送った POST ヘッダーを確認します。`Content-Type` はリクエスト本文の形式です。[MCP の通信仕様](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)では、`Accept` に両方の応答形式を指定します。
+
+```http
+Content-Type: application/json
+Accept: application/json, text/event-stream
+```
+
+`Accept: */*, application/json;q=0` は JSON を明示的に拒否します。ツールの引数を変えても解消しません。HTTP 200 の後にツールがエラーを返した場合は、以下の接続先と引数を確認してください。
 
 ## すでに MCP を使っている場合
 

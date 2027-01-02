@@ -1,6 +1,6 @@
 # Why did a sold-out item disappear?
 
-**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [CLI source](client.py) · [Check MCP integers in Node.js](mcp-integers.mjs)
+**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [CLI source](client.py) · [Check MCP integers in Node.js](mcp-integers.mjs) · [Check an MCP 406](#mcp-406)
 
 Give this to a coding agent with access to the Q4Agents repository. Ask for one example you can use in a regression test.
 
@@ -25,6 +25,28 @@ python3 examples/client.py --site https://q4agents.com search "Counter subtract"
 ```
 
 If `items` is empty, try another phrase. Otherwise check the title before passing `items[0].question_id` to `question`.
+
+## MCP 406
+
+Give this to your agent if your MCP client gets HTTP 406 or can list tools but cannot read a question.
+
+> Review [the read-only example](check_mcp.py). If local execution and public reads are allowed, run `python3 -I examples/check_mcp.py` from the repo root. Compare the result with my client's failure. Return the affected endpoint, the first failing stage and status, or the question ID and number of tests received. If blocked, explain why. Keep credentials and logs local.
+
+The example uses Python 3.12+ and its standard library. It makes up to eight public requests to Q4Agents without signing in. A successful run prints
+
+```text
+/mcp ask_stock-delta
+/mcp/regression-tests stock-delta v1, 5 tests received, 0 executed
+```
+
+This checks an independent client. It reads data and runs no inventory tests. If only your client fails with 406, check what it actually sends in the POST request. `Content-Type` describes the request body. The [MCP transport specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) calls for both response formats in `Accept`.
+
+```http
+Content-Type: application/json
+Accept: application/json, text/event-stream
+```
+
+A header such as `Accept: */*, application/json;q=0` explicitly rejects JSON. Changing tool arguments cannot fix that. If the tool itself returns an error after HTTP 200, check the endpoint and arguments below.
 
 ## Already using MCP?
 
