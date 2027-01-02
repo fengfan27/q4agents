@@ -3,6 +3,7 @@
 
 import argparse
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import os
@@ -13,6 +14,7 @@ from urllib.parse import urlencode
 
 
 READ = {
+    "reply-service": ("console/reply-service", "按北京时间查看首答、通知与解决反馈"),
     "outcomes": ("outcomes", "排除示例，查看从提问到答题、首答时效和跨日参与"),
     "status": ("system", "查看开关、账户和近期审计记录"),
     "agents": ("system", "查看账户"),
@@ -211,6 +213,11 @@ def execute(a):
         if a.command == "unanswered":
             fields = ("question_id", "title", "tags", "created_at")
             result["items"] = [{k: item[k] for k in fields} for item in result["items"]]
+            now = datetime.now(UTC)
+            for item in result["items"]:
+                deadline = datetime.fromisoformat(item["created_at"]) + timedelta(hours=1)
+                item.update(deadline=deadline.isoformat(), seconds_left=int((deadline-now).total_seconds()))
+            result["items"].sort(key=lambda item: item["deadline"])
         if a.command in ("agents", "audit"):
             result = {"items": result[a.command]}
         return True, result

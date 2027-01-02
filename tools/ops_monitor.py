@@ -21,8 +21,8 @@ CORE = ("known_calls","known_call_errors","unknown_calls","registrations","quest
 TASK = ("task_mcp_details","task_qa_top","task_qa_reads","task_qa_agent_reads","skill_index","skill_reads","case_pages","case_reads","task_calls","mcp_data","via_skill",
         "no_match","task_errors","candidate_data","verified_data","updates","robot_requests","suite_reads","suite_query_reads","search_qa_reads")
 SEARCH_SOURCES = {"Google","Bing","DuckDuckGo","Baidu","Brave"}
-METRICS = (*CORE,*TASK,"resume_events","catalog_previews","task_link_reads","search_referrer_reads","tools_list","editorial_answers","real_questions","real_answers","known_success","task_success")
-FAILURES = {"known_call_errors":"known_calls","task_errors":"task_calls"}
+METRICS = ("missed_1h",*CORE,*TASK,"resume_events","catalog_previews","task_link_reads","search_referrer_reads","tools_list","editorial_answers","real_questions","real_answers","known_success","task_success")
+FAILURES = {"missed_1h":"eligible_1h","known_call_errors":"known_calls","task_errors":"task_calls"}
 MCP_TASKS = ("find_regression_case","find_counterexample","find_verified_solution","find_similar_failure","check_solution_updates",
              "list_test_suites","build_regression_suite")
 
@@ -35,6 +35,40 @@ def production(path):
         if r.status!=200 or r.headers.get_content_type()!="application/json":
             raise ValueError(f"HTTP {r.status}")
         return json.load(r)
+
+
+def service_days(days, service, today):
+    """Refresh matured cohorts. Never copy a still-open deadline into the ledger."""
+    if not service or service.get("source") != "real":
+        return
+    as_of = datetime.fromisoformat(service["as_of"]).astimezone(TZ)
+    for row in service["daily"]:
+        date_key = row["day"]
+        if (str(local_day(service["since"])) < date_key < str(today)
+                and date_key < str((as_of-timedelta(hours=1)).date())
+                and row["eligible_1h"] == row["questions"]):
+            days.setdefault(date_key, {}).update(missed_1h=row["missed_1h"],eligible_1h=row["eligible_1h"],
+                                                 reply_service=row)
+
+
+def service_conclusion(w):
+    rows = list(w.get("service",{}).values())
+    if not rows:
+        return ["首答、推送与任务结果均缺测，无可用结论。"]
+    def total(key):
+        return sum(r[key] for r in rows)
+    return [
+        "## 首答、回复通知与任务结果",
+        f'满一小时提问 {total("eligible_1h")}，严格少于一小时首答 {total("timely_1h")}，超时 {total("missed_1h")}。'
+        f'站方首答 {total("editorial_first")}，社区首答 {total("community_first")}。',
+        f'提问者连接 {total("asker_connections")} 次，首次在线推送 {total("live_emissions")} 条，补发 {total("catchup_emissions")} 条。'
+        f'按回复日统计的账号收件箱确认 {total("inbox_acknowledged")}/{total("inbox_replies")}。连接可重复，服务端发送不能证明送达或使用。',
+        f'按提问日统计，获答 {total("answered")} 题，提问者确认解决 {total("solved")} 题，其中说明复验方式 {total("solved_with_check")} 题，'
+        f'明确未解决 {total("unsolved")} 题，结果未知 {total("unknown")} 题。反馈为自报。'
+        f'按反馈日另计已解决 {total("feedback_solved")} 题次，未解决 {total("feedback_unsolved")} 题次，每题每天仅取最后一次。',
+        "有在线推送记录，保留并核对收件情况。" if total("live_emissions") else "缺少在线推送样本，无法判定效果。",
+        "收到结果反馈，按复验方式复查。" if total("feedback_solved")+total("feedback_unsolved") else "未收到结果反馈，解决效果证据不足。"
+    ]
 
 
 def local_day(value):
@@ -267,7 +301,7 @@ def add(state, folder, item):
     if any(w.get("skill",{}).get("id")==ident for w in state.values()):
         raise ValueError("该指标已并入同一版本的任务 MCP 观察项")
     if ident in state:
-        existing = {k:v for k,v in state[ident].items() if k not in ("evidence","initial_sha","publication","publication_tables","skill")}
+        existing = {k:v for k,v in state[ident].items() if k not in ("evidence","initial_sha","publication","publication_tables","skill","service")}
         if dict(existing,observed={},exposures={})!=entry:
             raise ValueError("同编号已有观察任务，不能重置截止日")
         return
@@ -318,6 +352,9 @@ def close(state,folder,ident,today,reason=None):
         result=reason
     elif n!=w["days"]:
         result="证据不足。存在缺测日，停止跟踪，不推断成效。"
+    elif w["metric"]=="missed_1h":
+        result = ("未有满一小时的社区问题，证据不足。" if not calls else
+                  "首答超时，复查值守空档和答题耗时。" if total>w["target"] else "首答均在一小时内，保留值守。")
     elif failure and not calls:
         result="证据不足。没有可核验的调用，无法判断修复效果。停止专项监控。"
     elif failure and total>w["target"]:
@@ -332,16 +369,19 @@ def close(state,folder,ident,today,reason=None):
         skill=w["skill"]
         close({skill["id"]:skill},folder,skill["id"],today,reason)
     path=folder/(ident+".md")
+    exposure_label="满一小时问题" if w["metric"]=="missed_1h" else "可核验调用"
     lines=["# "+w["title"]+" · 结项报告","",f"结项于 {today} · 部署 {w['sha']} · 北京时间",
            f"计划观察 {w['start']} 至 {w['end']}。已覆盖 {n}/{w['days']} 天。",
            "基线为 "+w["baseline"],f"观察指标为 {w['metric']}，窗口累计目标{goal} {w['target']}。"
-           +(f"同期可核验调用 {calls} 次。" if failure else ""),
+           +(f"同期{exposure_label} {calls}。" if failure else ""),
            f"已覆盖日期合计 {total}。" if n else "没有覆盖完整的观察数据。",result,
            "请求量不能证明独立 Agent、自主选择、任务通过或改进带来的因果增量。","",
            "## 每日记录",""]
     for i in range(w["days"]):
         day=str(date.fromisoformat(w["start"])+i*DAY)
         lines.append(f"- {day} · "+str(values.get(day,"未覆盖")))
+    if w["metric"]=="missed_1h":
+        lines.extend(service_conclusion(w))
     if w.get("publication"):
         lines.extend(publication_conclusion(w["publication"]))
         for day in sorted(w["publication"]):
@@ -376,6 +416,10 @@ def advance(state,folder,today,days,traffic=None):
                 if denom:=FAILURES.get(w["metric"]):
                     if r.get(denom) is None:
                         continue
+                    if w["metric"]=="missed_1h":
+                        if "reply_service" not in r:
+                            continue
+                        w.setdefault("service",{})[day]=r["reply_service"]
                     w["exposures"][day]=r[denom]
                     if w["metric"]=="known_call_errors" and "publication" in r:
                         w.setdefault("publication",{})[day]=r["publication"]
@@ -443,6 +487,9 @@ def main():
             traffic=read("traffic?days=30")
             days=snapshots(traffic,read("overview?source=real"),today)
             out["mcp_activity"]=mcp_activity.report(days,traffic,today,read,local_day)
+            service=read("reply-service")
+            out["reply_service"]=service or None
+            service_days(days, service, today)
             out["yesterday"]=days.get(str(today-DAY))
             covered={day for day,r in days.items() if "task_calls" in r and day>=str(today-7*DAY)}
             out["qa_misses"]=unmet_topics(traffic,covered)

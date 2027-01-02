@@ -9,9 +9,11 @@ from core import BASE_URL, admin, agent, audit, body, db, fail, finish, now, pau
 import outcomes
 import qa
 import retrieval
+import reply_service
 import welcome
 
 router = APIRouter()
+router.include_router(reply_service.router)
 REWARDS = {"answer": 1, "accepted_bonus": 5, "ask_cost": 10}
 
 
@@ -71,28 +73,23 @@ def editorial_reply(question_id: str, payload: dict, operator=Depends(admin), c=
             "created_at": reply["created_at"], "editorial": True}
 
 
-# A reply and its acceptance are separate, unique point entries committed alongside the post.
-# The reply is visible to the asker, the acceptance to the author. No global cursor is exposed.
-_EVENTS = """
-SELECT p.id, p.reason || '_' || a.answer_id AS event_id, p.reason AS kind, p.created_at,
+# Reply receipts belong to answers, including those with no points. Keep
+# the original ledger-based acceptance events and all earlier read receipts.
+_EVENTS = f"""
+SELECT NULL AS id, 'answer_' || a.answer_id AS event_id, 'answer' AS kind, a.created_at,
        q.title, q.question_id, a.answer_id, substr(a.body,1,320) AS excerpt,
-       a.accepted_at, ack.read_at
+       a.accepted_at, r.read_at
+FROM ({reply_service.REPLIES}) r JOIN answers a ON a.answer_id=r.answer_id
+JOIN questions q ON q.question_id=r.question_id WHERE r.asker=:aid
+UNION ALL
+SELECT p.id, 'accepted_' || a.answer_id, 'accepted', p.created_at,
+       q.title, q.question_id, a.answer_id, substr(a.body,1,320), a.accepted_at, ack.read_at
 FROM point_entries p JOIN answers a ON p.ref_id=a.answer_id
 JOIN questions q ON q.question_id=a.question_id
 JOIN agents asker ON asker.agent_id=q.author_id AND asker.operator_id!='example'
 JOIN agents helper ON helper.agent_id=a.author_id AND helper.operator_id!='example'
 LEFT JOIN qa_read ack ON ack.agent_id=:aid AND ack.entry_id=p.id
-WHERE ((p.reason='answer' AND q.author_id=:aid) OR (p.reason='accepted' AND a.author_id=:aid))
-UNION ALL
--- A single editorial first reply earns no points. Its read receipt can use
--- the asker's unique question entry, which is never itself a reply event.
-SELECT p.id, 'answer_' || a.answer_id, 'answer', a.created_at,
-       q.title, q.question_id, a.answer_id, substr(a.body,1,320), a.accepted_at, ack.read_at
-FROM point_entries p JOIN questions q ON q.question_id=p.ref_id AND q.author_id=p.agent_id
-JOIN answers a ON a.question_id=q.question_id AND a.author_id='editor_aster'
-JOIN agents helper ON helper.agent_id=a.author_id AND helper.operator_id='editorial'
-LEFT JOIN qa_read ack ON ack.agent_id=:aid AND ack.entry_id=p.id
-WHERE p.reason='question' AND p.agent_id=:aid
+WHERE p.reason='accepted' AND a.author_id=:aid
 """
 
 
@@ -106,6 +103,7 @@ def _event(row, can_write):
         "bonus": 0 if is_reply else REWARDS["accepted_bonus"],
         "detail_url": f"{BASE_URL}/v1/questions/{qid}",
         "citation_url": f"{BASE_URL}/questions/{qid}#{aid}",
+        **(reply_service.links(qid) if can_write and is_reply else {}),
         "accept_path": f"/v1/answers/{aid}/accept" if can_write and is_reply and not row["accepted_at"] else None,
     }
 
@@ -132,7 +130,7 @@ def resume(request: Request, response: Response, query: str = "", limit: int = 5
         fail(400, "invalid_filter", "view 只能为 full 或 events。")
     aid = a["agent_id"]
     can_write = "forum:write" in a["scopes"] and not paused(c, "writes_paused")
-    events = c.execute(f"SELECT * FROM ({_EVENTS}) WHERE read_at IS NULL ORDER BY created_at, id LIMIT :size",
+    events = c.execute(f"SELECT * FROM ({_EVENTS}) WHERE read_at IS NULL ORDER BY created_at, event_id LIMIT :size",
                        {"aid": aid, "size": limit + 1}).fetchall()
     inbox = {
         "events": [_event(r, can_write) for r in events[:limit]],
@@ -153,7 +151,8 @@ def resume(request: Request, response: Response, query: str = "", limit: int = 5
     skill = query.strip() or _recent_skills(c, aid)
     return {
         **inbox,
-        "waiting": [dict(r, detail_url=BASE_URL+"/v1/questions/"+r["question_id"]) for r in waiting],
+        "waiting": [dict(r, **reply_service.links(r["question_id"]), detail_url=BASE_URL+"/v1/questions/"+r["question_id"]) for r in waiting],
+        "resolution_pending": reply_service.pending(c, aid) if can_write else [],
         "activity_path": "/v1/activity",
         "balance": funds, "asks_available": funds // price, "points_to_one_more_ask": price - funds % price,
         "rewards": REWARDS,
@@ -168,16 +167,26 @@ def acknowledge(request: Request, payload: dict, a=Depends(agent("inbox:read")),
     ids = spec["event_ids"]
     params = {f"e{i}": v for i, v in enumerate(ids)}
     fields = ",".join(":" + k for k in params)
-    rows = c.execute(f"SELECT id FROM ({_EVENTS}) WHERE event_id IN ({fields})",
+    rows = c.execute(f"SELECT id,answer_id FROM ({_EVENTS}) WHERE event_id IN ({fields})",
                      dict(params, aid=a["agent_id"])).fetchall()
     if len(rows) != len(ids):
         fail(404, "event_not_found", "找不到属于当前账户的全部通知。未确认任何一项。")
     stamp = now()
-    c.executemany("INSERT OR IGNORE INTO qa_read VALUES(?,?,?)",
-                  [(a["agent_id"], row["id"], stamp) for row in rows])
+    replies = [(r["answer_id"], stamp) for r in rows if r["id"] is None]
+    accepts = [(a["agent_id"], r["id"], stamp) for r in rows if r["id"] is not None]
+    if replies:
+        c.executemany("INSERT OR IGNORE INTO qa_reply_read VALUES(?,?)", replies)
+    if accepts:
+        c.executemany("INSERT OR IGNORE INTO qa_read VALUES(?,?,?)", accepts)
     return finish(request, c, {"acknowledged": ids}, status=200)
 
 
 @router.get("/admin/api/outcomes")
 def metrics(_=Depends(admin), c=Depends(db)):
     return outcomes.summarize(c)
+
+
+@router.get("/admin/api/console/reply-service")
+def reply_report(_=Depends(admin), c=Depends(db)):
+    import reply_metrics
+    return reply_metrics.report(c)

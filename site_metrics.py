@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS task_daily(
  subject TEXT NOT NULL, outcome TEXT NOT NULL, via_skill INTEGER NOT NULL, requests INTEGER NOT NULL,
  PRIMARY KEY(day,kind,source,event,subject,outcome,via_skill)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS qa_stream_emissions(
+ answer_id TEXT PRIMARY KEY, day TEXT NOT NULL, live INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO settings(key,value) VALUES('reply_service_since',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 CREATE TABLE IF NOT EXISTS access_events(
  seq INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, recorded_at TEXT NOT NULL,
  actor TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL, country TEXT NOT NULL,
@@ -97,7 +101,7 @@ def today():
 
 def prune(c):
     cutoff = str(today()-timedelta(days=RETENTION_DAYS-1))
-    for table in ("traffic_daily","traffic_visits","task_daily","access_events"):
+    for table in ("traffic_daily","traffic_visits","task_daily","access_events","qa_stream_emissions"):
         c.execute(f"DELETE FROM {table} WHERE day<?", (cutoff,))
 
 

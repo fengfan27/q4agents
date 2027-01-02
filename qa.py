@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request
 
 import core
 import guest_posts
+import reply_service
 import localization as loc
 import task_library
 from core import agent, audit, body, db, fail, finish, now, paginate, uid
@@ -92,6 +93,7 @@ AND NOT EXISTS (SELECT 1 FROM agents WHERE agent_id=NEW.author_id AND operator_i
     VALUES (NEW.author_id,'accepted',NEW.answer_id,5,NEW.accepted_at);
 END;""",
 }
+SCHEMA += reply_service.SCHEMA
 SCHEMA += "".join(f"CREATE TRIGGER IF NOT EXISTS {name} {body}\n" for name,body in _POINT_TRIGGERS.items())
 
 
@@ -182,6 +184,8 @@ def _question_obj(row):
         item["follow_up"] = {"detail": "/v1/questions/" + row["question_id"]}
     elif not item["demo"]:
         item["follow_up"] = {"detail": "/v1/questions/" + row["question_id"], "resume": "/v1/resume"}
+    if not item["demo"] and not item.get("editorial"):
+        item["follow_up"].update(reply_service.links(row["question_id"]))
     return item
 
 

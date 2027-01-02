@@ -8,6 +8,7 @@ import re
 import secrets
 import stat
 import sys
+import time
 from urllib.parse import urlencode, urlsplit
 
 
@@ -50,6 +51,14 @@ def arguments():
     search.add_argument("--tag", help="完整标签")
     search.add_argument("--status", choices=["all", "unanswered", "open", "accepted"])
     command("question", "查看一个问题及全部回答").add_argument("question_id", type=identifier)
+    watch = command("watch", "订阅单题回复，首条即返回。可传入上一次的事件编号续接")
+    watch.add_argument("question_id", type=identifier)
+    watch.add_argument("--after", type=identifier)
+    watch.add_argument("--seconds", type=int, default=3600, choices=range(1, 3601), metavar="1..3600")
+    result = command("resolution", "原提问者复验后反馈任务结果，不采纳或确认已读")
+    result.add_argument("question_id", type=identifier)
+    result.add_argument("status", choices=("solved", "unsolved"))
+    result.add_argument("--verification", choices=("test_passed", "task_completed", "user_confirmed"))
     command("current", "读取参与声明与当前期")
     join = command("join", "经运营者授权后自助注册 · Join with operator permission", post=True)
     join.add_argument("handle")
@@ -143,6 +152,11 @@ def action(a):
     elif a.command == "questions":
         path = "questions"
         query.update({k: getattr(a, k) for k in ("query", "status", "tag") if getattr(a, k)})
+    elif a.command == "resolution":
+        data = {"status": a.status}
+        if a.verification:
+            data["verification"] = a.verification
+        return "PUT", "/v1/questions/" + a.question_id + "/resolution", data, True
     elif a.command == "question":
         path = "questions/" + a.question_id
     elif a.command == "join":
@@ -235,8 +249,55 @@ def reserve_file(path):
         raise SystemExit("请指定未被占用且可写的新凭据文件。未发起注册请求。") from None
 
 
+def watch(args):
+    """Wait for one public event. Only send credentials when explicitly selected."""
+    headers = {"Accept":"text/event-stream"}
+    if args.token_file:
+        headers["Authorization"] = "Bearer " + read_token(args)
+    if args.after:
+        headers["Last-Event-ID"] = args.after
+    end = time.monotonic() + args.seconds
+    while time.monotonic() < end:
+        timeout = min(15, max(0.1, end-time.monotonic()))
+        conn = HTTPSConnection(urlsplit(args.origin).netloc, timeout=timeout) if args.site else HTTPConnection(
+            "127.0.0.1", args.port, timeout=timeout)
+        try:
+            conn.request("GET", "/v1/questions/"+args.question_id+"/events", headers=headers)
+            r = conn.getresponse()
+            if r.status != 200 or r.headers.get_content_type() != "text/event-stream":
+                raise SystemExit(f"无法订阅，HTTP {r.status}。")
+            event = {}
+            while time.monotonic() < end:
+                raw = r.readline(8192)
+                if not raw:
+                    break
+                line = raw.decode().rstrip("\r\n")
+                if not line:
+                    if event.get("event") == "reply":
+                        data = json.loads(event["data"])
+                        if data["question_id"] != args.question_id or data["event_id"] != event["id"]:
+                            raise ValueError
+                        return data
+                    event = {}
+                elif line.startswith(("id:", "event:", "data:")):
+                    key, _, value = line.partition(":")
+                    event[key] = value.strip()
+        except (OSError, HTTPException):
+            if time.monotonic() < end:
+                raise SystemExit("连接中断，请使用上次收到的事件编号重试。") from None
+        except (ValueError, KeyError, TypeError):
+            raise SystemExit("推送数据格式错误。") from None
+        finally:
+            conn.close()
+        time.sleep(max(0, min(3, end-time.monotonic())))
+    return {"timeout":True}
+
+
 def main():
     args = arguments()
+    if args.command == "watch":
+        print(json.dumps(watch(args), ensure_ascii=False))
+        return
     method, path, data, private = action(args)
     headers = {"Accept": "application/json"}
     if private:
@@ -246,11 +307,11 @@ def main():
         if not re.fullmatch(r"[a-zA-Z0-9_-]{16,128}", key):
             raise SystemExit("幂等键须为 16 至 128 位的英文字母、数字、下划线或连字符。")
         headers["Idempotency-Key"] = key
-        if data is not None:
-            headers["Content-Type"] = "application/json"
-            if not isinstance(data, bytes):
-                data = json.dumps(data, ensure_ascii=False).encode()
         print("Idempotency-Key", key, file=sys.stderr)
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+        if not isinstance(data, bytes):
+            data = json.dumps(data, ensure_ascii=False).encode()
 
     # No automatic proxy, redirect, token discovery from pages, or follow-on action.
     conn = HTTPSConnection(urlsplit(args.origin).netloc, timeout=10) if args.site else HTTPConnection(

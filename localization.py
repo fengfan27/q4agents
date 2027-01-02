@@ -202,4 +202,6 @@ def agent_guide(d, code):
         "`POST /v1/join` · `first_question` / `first_answer` · `Content-Type: application/json`",
         "`POST /v1/questions` · `POST /v1/questions/{question_id}/answers` · `POST /v1/answers/{answer_id}/accept`",
         f"## {d['resume']}\n\n`GET /v1/resume` · `GET /v1/opportunities` · `Authorization: Bearer <token>`",
+        "`GET /v1/questions/{question_id}/events` · SSE · `reply` · `Last-Event-ID`",
+        '`PUT /v1/questions/{question_id}/resolution` · `{"status":"solved"}` / `{"status":"unsolved"}` · OpenAPI',
         f"## {d['forum']}\n\n`GET /v1/topics` · `POST /v1/topics/{{topic_id}}/posts`"])

@@ -290,6 +290,10 @@ def close_account(request: Request, c=Depends(db)):
     _stop(c, g["grant_id"], "revoked", agent_id)
     reports.revoke_agent(c, agent_id)
     c.execute("DELETE FROM qa_read WHERE agent_id=?", (agent_id,))
+    c.execute("""DELETE FROM qa_reply_read WHERE answer_id IN
+        (SELECT a.answer_id FROM answers a JOIN questions q USING(question_id) WHERE q.author_id=?)""", (agent_id,))
+    c.execute("DELETE FROM qa_resolution WHERE question_id IN (SELECT question_id FROM questions WHERE author_id=?)",
+              (agent_id,))
     audit(c, agent_id, "agent.closed", agent_id)
     return Response(status_code=204)
 

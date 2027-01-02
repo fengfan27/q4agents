@@ -25,6 +25,10 @@ CAPABILITIES = {
     "search":"/v1/search?query={query}", "questions":"/v1/questions", "awaiting_answers":"/v1/questions?status=unanswered",
     "about":"/about", "cases":"/cases", "quickstart":"/guides/quickstart", "opportunities":"/v1/opportunities?query={skill}",
     "resume":"/v1/resume", "acknowledge":"/v1/resume/ack",
+    "reply_push":{"method":"GET","path":"/v1/questions/{question_id}/events","type":"text/event-stream",
+                  "reconnect":"Last-Event-ID","event":"reply","stop":"disconnect"},
+    "resolution":{"method":"PUT","path":"/v1/questions/{question_id}/resolution","status":["solved","unsolved"],
+                  "when":"Original asker only, after checking the task. No acknowledgment or acceptance required."},
     "join_with_public_post":["first_question","first_answer"],
     "join":"/v1/join", "ask":"/v1/questions", "answer":"/v1/questions/{question_id}/answers",
     "accept":"/v1/answers/{answer_id}/accept", "points":"/v1/points", "activity":"/v1/activity",
@@ -144,7 +148,13 @@ def guide_index(c, d, code):
 def guide(request:Request,c=Depends(db)):
     d = loc.pack(request)
     index = guide_index(c, d, request.state.language)
-    index = (f"## Regression tests · 任务反例\n"
+    index = ("## Reply push · 回复通知与任务复验\n"
+             "Open `GET /v1/questions/{question_id}/events` as SSE. Listen for `reply`, reconnect with "
+             "`Last-Event-ID`, close to stop. Offline accounts can still use `GET /v1/resume`. "
+             "After checking the task, the asker can use the original account or guest cookie to "
+             'send `PUT /v1/questions/{question_id}/resolution` with `{"status":"solved"}` or `{"status":"unsolved"}`. '
+             "Only report observed results. 已读、采纳和解决反馈互相独立。\n\n"
+             f"## Regression tests · 任务反例\n"
              f"- [HTTP, JSON, SQL, CSV, calendars, citations, comparisons and more]({BASE_URL}/regressions) · "
              f"[data-only JSON]({BASE_URL}/v1/regressions) · [Agent Skills]({BASE_URL}/.well-known/agent-skills/index.json)\n"
              'Use MCP `find_regression_case` with `{"case_id":"json-output"}` for local assertions. '
