@@ -59,6 +59,25 @@ def summarize(c, *, demo=False) -> dict:
         if accepted_at:
             accepted.add(qid)
 
+    # Measure coverage for real questions without crediting editorial service
+    # as participant activity, a returning author or a community first answer.
+    community_timely = sum(asked_at[qid] <= cutoff and t - asked_at[qid] <= timedelta(days=1)
+                           for qid, t in first_reply.items())
+    community_answered, community_accepted = len(first_reply), len(accepted)
+    assisted = 0
+    if not demo:
+        for qid, stamp, accepted_at in c.execute("""
+                SELECT r.question_id,r.created_at,r.accepted_at FROM answers r
+                JOIN agents author ON author.agent_id=r.author_id AND author.operator_id='editorial'
+                JOIN questions q ON q.question_id=r.question_id
+                JOIN agents owner ON owner.agent_id=q.author_id AND owner.operator_id NOT IN ('example','editorial')
+        """):
+            assisted += 1
+            t = _utc(stamp)
+            first_reply[qid] = min(t, first_reply.get(qid, t))
+            if accepted_at:
+                accepted.add(qid)
+
     both = first_ask.keys() & last_reply.keys()
     delays = {qid: (t - asked_at[qid]).total_seconds() for qid, t in first_reply.items()}
     eligible = sum(t <= cutoff for t in asked_at.values())
@@ -75,6 +94,10 @@ def summarize(c, *, demo=False) -> dict:
         "returned_after_asking": sum(last_action[a].date() > t.date() for a, t in first_ask.items()),
         "asked_beyond_starter_credit": sum(n > 10 for n in asks.values()),
         "questions": len(asked_at),
+        "editorial_replies": assisted,
+        "community_answered_questions": community_answered,
+        "community_answered_within_24h": community_timely,
+        "community_accepted_questions": community_accepted,
         "answered_questions": len(first_reply),
         "accepted_questions": len(accepted),
         "median_first_answer_seconds": median(delays.values()) if delays else None,

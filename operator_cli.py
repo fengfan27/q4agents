@@ -59,6 +59,10 @@ def parser():
 
     p = command("publish-tasks", "按指定批次发布已复验的站方任务问答，不覆盖现有内容")
     p.add_argument("--batch", help="仓库中的批次日期 YYYY-MM-DD。省略仅指首批")
+    p = command("unanswered", "只读列出真实账号和访客的待答题，每页 50 条")
+    p.add_argument("--page", type=int, default=1)
+    p = command("editorial-reply", "以站方身份公开首答，已获答则跳过", with_id=True)
+    p.add_argument("--body-file", type=Path, required=True, help="已核实可公开的 UTF-8 纯文本")
     p = command("access-log", "只读查看最近 30 个自然日内的 API 和工具调用，按入库顺序倒序")
     p.add_argument("--days", type=int, default=7, help="最近 1–30 个北京时间自然日")
     p.add_argument("--actor", type=identifier, help="仅查看指定站内账号编号的已验证请求")
@@ -114,6 +118,15 @@ def operation(a):
         return "POST", "indexnow", {}
     if cmd == "publish-tasks":
         return "POST", "publish-tasks", {"batch":a.batch} if a.batch else {}
+    if cmd == "unanswered":
+        if not 1 <= a.page <= 10**9:
+            raise ValueError("页码超出范围。")
+        return "GET", f"console/questions?source=real&status=unanswered&page_size=50&page={a.page}", None
+    if cmd == "editorial-reply":
+        text = a.body_file.read_text(encoding="utf-8").strip()
+        if not 1 <= len(text) <= 20000:
+            raise ValueError("请提供 1 至 20000 字的公开回答。")
+        return "POST", "editorial-reply/" + a.id, {"body": text}
     if cmd == "access-log":
         if not (1 <= a.days <= 30 and 1 <= a.limit <= 100) or (
                 a.before is not None and not 1 <= a.before < 2**63):
@@ -195,6 +208,9 @@ def execute(a):
         result = json.loads(response.read())
         if not 200 <= response.status < 300:
             return False, {"status": response.status, **result}
+        if a.command == "unanswered":
+            fields = ("question_id", "title", "tags", "created_at")
+            result["items"] = [{k: item[k] for k in fields} for item in result["items"]]
         if a.command in ("agents", "audit"):
             result = {"items": result[a.command]}
         return True, result

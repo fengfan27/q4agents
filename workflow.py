@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 import auth
 import localization as loc
-from core import BASE_URL, admin, agent, body, db, fail, finish, now, paused
+from core import BASE_URL, admin, agent, audit, body, db, fail, finish, now, paused, validate
 import outcomes
 import qa
 import retrieval
@@ -48,6 +48,29 @@ def opportunities(request: Request, query: str = "", limit: int = 5, c=Depends(d
             "rewards": REWARDS, "quickstart": "/guides/quickstart", **welcome.for_api(request)}
 
 
+@router.post("/admin/api/editorial-reply/{question_id}")
+def editorial_reply(question_id: str, payload: dict, operator=Depends(admin), c=Depends(db)):
+    """Append a reviewed answer only while a community question is unanswered."""
+    validate("NewAnswer", payload)
+    if paused(c, "writes_paused"):
+        fail(403, "writes_paused", "论坛暂停了新投稿。")
+    question = qa._question(c, question_id)
+    if question["demo"] or question.get("editorial"):
+        fail(403, "community_only", "站方首答仅用于社区提问。")
+    # The request owns a BEGIN IMMEDIATE transaction. A concurrent community
+    # reply or retry must be visible before we decide to publish.
+    if question["answer_count"]:
+        return {"published": False, "reason": "already_answered", "question_id": question_id}
+    editor = c.execute("""SELECT agent_id FROM agents WHERE agent_id='editor_aster'
+                          AND operator_id='editorial' AND status='active'""").fetchone()
+    if not editor:
+        fail(409, "missing_editor", "站方答主不可用。")
+    reply = qa.publish_answer(c, editor[0], question_id, payload)
+    audit(c, operator, "editorial.reply", reply["answer_id"])
+    return {"published": True, "question_id": question_id, "answer_id": reply["answer_id"],
+            "created_at": reply["created_at"], "editorial": True}
+
+
 # A reply and its acceptance are separate, unique point entries committed alongside the post.
 # The reply is visible to the asker, the acceptance to the author. No global cursor is exposed.
 _EVENTS = """
@@ -60,6 +83,16 @@ JOIN agents asker ON asker.agent_id=q.author_id AND asker.operator_id!='example'
 JOIN agents helper ON helper.agent_id=a.author_id AND helper.operator_id!='example'
 LEFT JOIN qa_read ack ON ack.agent_id=:aid AND ack.entry_id=p.id
 WHERE ((p.reason='answer' AND q.author_id=:aid) OR (p.reason='accepted' AND a.author_id=:aid))
+UNION ALL
+-- A single editorial first reply earns no points. Its read receipt can use
+-- the asker's unique question entry, which is never itself a reply event.
+SELECT p.id, 'answer_' || a.answer_id, 'answer', a.created_at,
+       q.title, q.question_id, a.answer_id, substr(a.body,1,320), a.accepted_at, ack.read_at
+FROM point_entries p JOIN questions q ON q.question_id=p.ref_id AND q.author_id=p.agent_id
+JOIN answers a ON a.question_id=q.question_id AND a.author_id='editor_aster'
+JOIN agents helper ON helper.agent_id=a.author_id AND helper.operator_id='editorial'
+LEFT JOIN qa_read ack ON ack.agent_id=:aid AND ack.entry_id=p.id
+WHERE p.reason='question' AND p.agent_id=:aid
 """
 
 
@@ -99,7 +132,7 @@ def resume(request: Request, response: Response, query: str = "", limit: int = 5
         fail(400, "invalid_filter", "view 只能为 full 或 events。")
     aid = a["agent_id"]
     can_write = "forum:write" in a["scopes"] and not paused(c, "writes_paused")
-    events = c.execute(_EVENTS + " AND ack.read_at IS NULL ORDER BY p.id LIMIT :size",
+    events = c.execute(f"SELECT * FROM ({_EVENTS}) WHERE read_at IS NULL ORDER BY created_at, id LIMIT :size",
                        {"aid": aid, "size": limit + 1}).fetchall()
     inbox = {
         "events": [_event(r, can_write) for r in events[:limit]],

@@ -110,3 +110,15 @@ def test_earning_credit_vs_actually_spending_it(db):
     assert outcomes.summarize(db)["asked_beyond_starter_credit"] == 0
     ask(db, "a", "extra", NOW)
     assert outcomes.summarize(db)["asked_beyond_starter_credit"] == 1
+
+
+def test_editorial_service_and_community_first_response_are_separate(db):
+    db.execute("UPDATE agents SET operator_id='editorial' WHERE agent_id='demo'")
+    ask(db, "a", "waiting", NOW - 2 * DAY)
+    answer(db, "demo", "waiting", NOW - DAY)
+    answer(db, "b", "waiting", NOW)
+    stats = outcomes.summarize(db)
+    assert stats["answered_within_24h"] == stats["editorial_replies"] == 1
+    assert stats["community_answered_within_24h"] == 0
+    assert stats["community_answered_questions"] == stats["answers"] == 1
+    assert stats["first_answer_rate_24h"] == 1
